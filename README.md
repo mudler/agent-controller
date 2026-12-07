@@ -26,6 +26,31 @@ All resources are in the API group `agents.mudler.dev/v1alpha1`:
 | `AgentProfile` | API or MCP | Repository, prompt, egress, budget, resources and schedule |
 | `AgentRun` | API, MCP or schedule | One run of a profile, with an optional task |
 
+## Insecure model endpoints
+
+By default, model endpoints must be `https://` on port 443. For LAN-only
+servers without TLS (e.g. a local LocalAI at `http://192.168.68.227:31583`),
+set `allowInsecureEndpoints: true` on the `default` AgentPolicy:
+
+```yaml
+apiVersion: agents.mudler.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: default
+spec:
+  allowInsecureEndpoints: true
+  modelEndpoints:
+    - http://192.168.68.227:31583
+  egress:
+    hosts:
+      - 192.168.68.227:31583
+```
+
+With the flag on, HarnessProfile endpoints may use `http://host:port`. An
+explicit port is required; `http://host` without a port is rejected. The
+endpoint host (`host:port`) must be listed in `egress.hosts` like any other
+allowlist host. Traffic to plain-http endpoints is unencrypted.
+
 ## Build
 
 ```sh

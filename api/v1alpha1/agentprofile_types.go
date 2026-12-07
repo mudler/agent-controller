@@ -29,9 +29,10 @@ const (
 // ProfileEgress sets the egress of the runs of a profile.
 type ProfileEgress struct {
 	Mode EgressMode `json:"mode"`
-	// ExtraHosts adds host:443 authorities in allowlist mode. Each must be in
-	// the policy.
-	// +kubebuilder:validation:items:Pattern=`^[a-z0-9.-]+:443$`
+	// ExtraHosts adds host:port authorities in allowlist mode. Each must be
+	// in the policy; non-443 ports only when the policy sets
+	// allowInsecureEndpoints.
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9.-]+:[0-9]+$`
 	// +optional
 	ExtraHosts []string `json:"extraHosts,omitempty"`
 }

@@ -13,7 +13,9 @@ type HarnessProfileSpec struct {
 	Version string `json:"version"`
 	// +kubebuilder:validation:MinLength=1
 	Model string `json:"model"`
-	// +kubebuilder:validation:Pattern=`^https://`
+	// Endpoint is the model endpoint. Must be https unless the AgentPolicy
+	// allows insecure endpoints; http endpoints must carry an explicit port.
+	// +kubebuilder:validation:Pattern=`^(https://|http://)`
 	Endpoint string `json:"endpoint"`
 	// Login names a Login of kind model-api-key or claude-credentials.
 	// +kubebuilder:validation:MinLength=1

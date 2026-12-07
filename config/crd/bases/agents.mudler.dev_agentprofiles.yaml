@@ -72,10 +72,11 @@ spec:
                 properties:
                   extraHosts:
                     description: |-
-                      ExtraHosts adds host:443 authorities in allowlist mode. Each must be in
-                      the policy.
+                      ExtraHosts adds host:port authorities in allowlist mode. Each must be
+                      in the policy; non-443 ports only when the policy sets
+                      allowInsecureEndpoints.
                     items:
-                      pattern: ^[a-z0-9.-]+:443$
+                      pattern: ^[a-z0-9.-]+:[0-9]+$
                       type: string
                     type: array
                   mode:

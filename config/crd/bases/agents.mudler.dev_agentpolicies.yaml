@@ -41,6 +41,13 @@ spec:
             description: AgentPolicySpec sets the outer limits for profiles, harness
               profiles and runs.
             properties:
+              allowInsecureEndpoints:
+                default: false
+                description: |-
+                  AllowInsecureEndpoints permits plain-http model endpoints. Endpoints
+                  must then carry an explicit port. Defaults to false: only https
+                  endpoints on port 443 are accepted.
+                type: boolean
               egress:
                 description: PolicyEgress is the egress ceiling.
                 properties:
@@ -49,10 +56,11 @@ spec:
                     type: boolean
                   hosts:
                     description: |-
-                      Hosts lists the exact host:443 authorities that runs may reach in
-                      allowlist mode.
+                      Hosts lists the exact host:port authorities that runs may reach in
+                      allowlist mode. Port 443 is always allowed; other ports only when the
+                      policy sets allowInsecureEndpoints.
                     items:
-                      pattern: ^[a-z0-9.-]+:443$
+                      pattern: ^[a-z0-9.-]+:[0-9]+$
                       type: string
                     type: array
                     x-kubernetes-list-type: set
@@ -117,7 +125,7 @@ spec:
                 description: ModelEndpoints lists the endpoints that HarnessProfiles
                   may use.
                 items:
-                  pattern: ^https://
+                  pattern: ^(https://|http://)
                   type: string
                 type: array
                 x-kubernetes-list-type: set
@@ -133,5 +141,9 @@ spec:
         x-kubernetes-validations:
         - message: the AgentPolicy must be named default
           rule: self.metadata.name == 'default'
+        - message: spec.egress.hosts must use port 443 unless allowInsecureEndpoints
+            is set
+          rule: self.spec.allowInsecureEndpoints || self.spec.egress.hosts.all(h,
+            h.endsWith(':443'))
     served: true
     storage: true

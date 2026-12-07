@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +19,8 @@ const MaxPromptLength = 32768
 
 var (
 	slugPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	hostPattern = regexp.MustCompile(`^[a-z0-9.-]+:443$`)
+	// hostPortPattern matches any host:port authority.
+	hostPortPattern = regexp.MustCompile(`^[a-z0-9.-]+:[0-9]+$`)
 
 	// CronParser parses the standard five-field cron format.
 	CronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
@@ -63,7 +63,7 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	}
 	if !slices.Contains(pol.ModelEndpoints, h.Endpoint) {
 		errs.add("endpoint", "not in policy", pol.ModelEndpoints...)
-	} else if _, err := EndpointHost(h.Endpoint); err != nil {
+	} else if _, err := endpointHost(h.Endpoint, pol.AllowInsecureEndpoints); err != nil {
 		errs.add("endpoint", err.Error())
 	}
 
@@ -181,14 +181,14 @@ func validateEgress(env Env, p *v1alpha1.AgentProfileSpec, harness *v1alpha1.Har
 	case v1alpha1.EgressAllowlist:
 		for i, host := range p.Egress.ExtraHosts {
 			field := fmt.Sprintf("egress.extraHosts[%d]", i)
-			if !hostPattern.MatchString(host) {
+			if !hostPortPattern.MatchString(host) || (!pol.AllowInsecureEndpoints && !strings.HasSuffix(host, ":443")) {
 				errs.add(field, "must be host:443")
 			} else if !slices.Contains(pol.Egress.Hosts, host) {
 				errs.add(field, "not in policy", pol.Egress.Hosts...)
 			}
 		}
 		if harness != nil {
-			if host, err := EndpointHost(harness.Spec.Endpoint); err == nil && !slices.Contains(pol.Egress.Hosts, host) {
+			if host, err := endpointHost(harness.Spec.Endpoint, pol.AllowInsecureEndpoints); err == nil && !slices.Contains(pol.Egress.Hosts, host) {
 				errs.add("harness", "endpoint host "+host+" not in policy egress hosts", pol.Egress.Hosts...)
 			}
 		}
@@ -279,25 +279,46 @@ func ValidSlug(slug string) bool {
 
 // EndpointHost returns the host:443 authority of an https endpoint.
 func EndpointHost(endpoint string) (string, error) {
+	return endpointHost(endpoint, false)
+}
+
+// endpointHost returns the host:port authority of a model endpoint. Plain
+// http is accepted only when allowInsecure is set, and then only with an
+// explicit port.
+func endpointHost(endpoint string, allowInsecure bool) (string, error) {
 	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+	if err != nil || u.Hostname() == "" {
 		return "", fmt.Errorf("must be an https URL")
 	}
-	if port := u.Port(); port != "" && port != strconv.Itoa(443) {
-		return "", fmt.Errorf("must use port 443")
+	switch u.Scheme {
+	case "https":
+		if port := u.Port(); port != "" && port != "443" {
+			return "", fmt.Errorf("must use port 443")
+		}
+		return strings.ToLower(u.Hostname()) + ":443", nil
+	case "http":
+		if !allowInsecure {
+			return "", fmt.Errorf("must be an https URL")
+		}
+		if u.Port() == "" {
+			return "", fmt.Errorf("http endpoints must carry an explicit port")
+		}
+		return strings.ToLower(u.Hostname()) + ":" + u.Port(), nil
+	default:
+		return "", fmt.Errorf("must be an https URL")
 	}
-	return strings.ToLower(u.Hostname()) + ":443", nil
 }
 
 // RunHosts returns the egress hosts of a run in allowlist mode: the harness
 // endpoint host plus the profile's extra hosts, sorted and deduplicated. In
-// mode "all" it returns an empty list.
+// mode "all" it returns an empty list. It parses plain-http endpoints too;
+// whether they are allowed is decided by admission validation.
 func RunHosts(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec) []string {
 	hosts := []string{}
 	if p.Egress.Mode == v1alpha1.EgressAll {
 		return hosts
 	}
-	if host, err := EndpointHost(h.Endpoint); err == nil {
+	if host, err := endpointHost(h.Endpoint, true); err == nil {
 		hosts = append(hosts, host)
 	}
 	hosts = append(hosts, p.Egress.ExtraHosts...)

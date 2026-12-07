@@ -25,16 +25,23 @@ type AgentPolicySpec struct {
 	Egress    PolicyEgress  `json:"egress"`
 	Limits    PolicyLimits  `json:"limits"`
 	// ModelEndpoints lists the endpoints that HarnessProfiles may use.
-	// +kubebuilder:validation:items:Pattern=`^https://`
+	// +kubebuilder:validation:items:Pattern=`^(https://|http://)`
 	// +listType=set
 	ModelEndpoints []string `json:"modelEndpoints"`
+	// AllowInsecureEndpoints permits plain-http model endpoints. Endpoints
+	// must then carry an explicit port. Defaults to false: only https
+	// endpoints on port 443 are accepted.
+	// +optional
+	// +kubebuilder:default=false
+	AllowInsecureEndpoints bool `json:"allowInsecureEndpoints"`
 }
 
 // PolicyEgress is the egress ceiling.
 type PolicyEgress struct {
-	// Hosts lists the exact host:443 authorities that runs may reach in
-	// allowlist mode.
-	// +kubebuilder:validation:items:Pattern=`^[a-z0-9.-]+:443$`
+	// Hosts lists the exact host:port authorities that runs may reach in
+	// allowlist mode. Port 443 is always allowed; other ports only when the
+	// policy sets allowInsecureEndpoints.
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9.-]+:[0-9]+$`
 	// +listType=set
 	Hosts []string `json:"hosts"`
 	// AllowAll permits profiles with egress mode "all".
@@ -59,6 +66,7 @@ type PolicyLimits struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Namespaced
 // +kubebuilder:validation:XValidation:rule="self.metadata.name == 'default'",message="the AgentPolicy must be named default"
+// +kubebuilder:validation:XValidation:rule="self.spec.allowInsecureEndpoints || self.spec.egress.hosts.all(h, h.endsWith(':443'))",message="spec.egress.hosts must use port 443 unless allowInsecureEndpoints is set"
 type AgentPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

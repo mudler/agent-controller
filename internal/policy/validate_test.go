@@ -459,6 +459,90 @@ func TestEndpointHost(t *testing.T) {
 	}
 }
 
+func TestEndpointHostInsecure(t *testing.T) {
+	tests := []struct {
+		name          string
+		in            string
+		allowInsecure bool
+		want          string
+		wantErr       bool
+	}{
+		{name: "http with port", in: "http://192.168.68.227:31583", allowInsecure: true, want: "192.168.68.227:31583"},
+		{name: "http with path", in: "http://LocalAI.example.com:8080/v1", allowInsecure: true, want: "localai.example.com:8080"},
+		{name: "http without port rejected", in: "http://192.168.68.227", allowInsecure: true, wantErr: true},
+		{name: "http rejected when flag off", in: "http://192.168.68.227:31583", wantErr: true},
+		{name: "https still fine when flag on", in: "https://models.example.com/v1", allowInsecure: true, want: "models.example.com:443"},
+		{name: "https port still rejected when flag on", in: "https://models.example.com:8443/v1", allowInsecure: true, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := endpointHost(tt.in, tt.allowInsecure)
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("endpointHost(%q, %v) = %q, %v; want %q, err %v", tt.in, tt.allowInsecure, got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateHarnessInsecureEndpoint(t *testing.T) {
+	env := testEnv()
+	env.Policy.Spec.AllowInsecureEndpoints = true
+	env.Policy.Spec.ModelEndpoints = append(env.Policy.Spec.ModelEndpoints, "http://192.168.68.227:31583")
+	h := testHarness().Spec
+	h.Endpoint = "http://192.168.68.227:31583"
+	if errs := ValidateHarness(env, &h); errs != nil {
+		t.Fatalf("ValidateHarness() = %v, want nil", errs)
+	}
+
+	// Without the flag, the same endpoint must be rejected.
+	env.Policy.Spec.AllowInsecureEndpoints = false
+	errs := ValidateHarness(env, &h)
+	if fe := findField(errs, "endpoint"); fe == nil || !strings.Contains(fe.Reason, "https") {
+		t.Fatalf("ValidateHarness() endpoint errors = %v, want an https complaint", errs)
+	}
+
+	// http without an explicit port is rejected even with the flag on.
+	h.Endpoint = "http://192.168.68.227"
+	env.Policy.Spec.ModelEndpoints = append(env.Policy.Spec.ModelEndpoints, h.Endpoint)
+	env.Policy.Spec.AllowInsecureEndpoints = true
+	if fe := findField(ValidateHarness(env, &h), "endpoint"); fe == nil {
+		t.Errorf("ValidateHarness() = nil, want an endpoint error for portless http")
+	}
+}
+
+func TestRunHostsInsecure(t *testing.T) {
+	h := testHarness().Spec
+	h.Endpoint = "http://192.168.68.227:31583"
+	p := testProfile()
+	p.Egress.ExtraHosts = []string{"github.com:443"}
+	want := []string{"192.168.68.227:31583", "github.com:443"}
+	if got := RunHosts(p, &h); !slices.Equal(got, want) {
+		t.Errorf("RunHosts() = %v, want %v", got, want)
+	}
+}
+
+func TestValidateEgressInsecureHost(t *testing.T) {
+	env := testEnv()
+	env.Policy.Spec.AllowInsecureEndpoints = true
+	env.Policy.Spec.Egress.Hosts = append(env.Policy.Spec.Egress.Hosts, "192.168.68.227:31583")
+	h := testHarness()
+	h.Spec.Endpoint = "http://192.168.68.227:31583"
+	p := testProfile()
+	p.Egress = v1alpha1.ProfileEgress{
+		Mode:       v1alpha1.EgressAllowlist,
+		ExtraHosts: []string{"github.com:443", "192.168.68.227:31583"},
+	}
+	if errs := validateEgress(env, p, h); errs != nil {
+		t.Fatalf("validateEgress() = %v, want nil", errs)
+	}
+
+	// An http-port extra host must be rejected when the flag is off.
+	env.Policy.Spec.AllowInsecureEndpoints = false
+	if fe := findField(validateEgress(env, p, h), "egress.extraHosts[1]"); fe == nil {
+		t.Errorf("validateEgress() accepted a non-443 extra host with the flag off")
+	}
+}
+
 func TestRepoAllowed(t *testing.T) {
 	l := login("gh", v1alpha1.LoginGitHubToken, "example-org/one", "other-org/*")
 	tests := map[string]bool{

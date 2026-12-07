@@ -55,7 +55,10 @@ spec:
                   the harness kind.
                 x-kubernetes-preserve-unknown-fields: true
               endpoint:
-                pattern: ^https://
+                description: |-
+                  Endpoint is the model endpoint. Must be https unless the AgentPolicy
+                  allows insecure endpoints; http endpoints must carry an explicit port.
+                pattern: ^(https://|http://)
                 type: string
               harness:
                 description: HarnessKind names a harness implementation in the runner
