@@ -108,6 +108,38 @@ func TestValidateHarnessClaudeCredentials(t *testing.T) {
 	}
 }
 
+func TestValidateHarnessClaudeSetupToken(t *testing.T) {
+	tests := []struct {
+		name     string
+		harness  v1alpha1.HarnessKind
+		endpoint string
+		field    string
+		reason   string
+	}{
+		{name: "anthropic", harness: v1alpha1.HarnessClaudeCode, endpoint: "https://api.anthropic.com"},
+		{name: "anthropic with port", harness: v1alpha1.HarnessClaudeCode, endpoint: "https://api.anthropic.com:443/"},
+		{name: "another endpoint", harness: v1alpha1.HarnessClaudeCode, endpoint: "https://api.example.com", field: "endpoint", reason: "only the Anthropic API"},
+		{name: "look-alike host", harness: v1alpha1.HarnessClaudeCode, endpoint: "https://api.anthropic.com.example.com", field: "endpoint", reason: "only the Anthropic API"},
+		{name: "plain http", harness: v1alpha1.HarnessClaudeCode, endpoint: "http://api.anthropic.com:443", field: "endpoint", reason: "only the Anthropic API"},
+		{name: "nib harness", harness: v1alpha1.HarnessNib, endpoint: "https://api.anthropic.com", field: "login", reason: "cannot serve harness"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := testEnv()
+			env.Policy.Spec.AllowInsecureEndpoints = true
+			env.Policy.Spec.ModelEndpoints = []string{tt.endpoint}
+			h := v1alpha1.HarnessProfileSpec{
+				Harness:  tt.harness,
+				Version:  env.HarnessVersions[tt.harness][0],
+				Model:    "claude-model",
+				Endpoint: tt.endpoint,
+				Login:    "claude-token",
+			}
+			checkErr(t, ValidateHarness(env, &h), tt.field, tt.reason, tt.field != "")
+		})
+	}
+}
+
 func TestValidateHarnessNoPolicy(t *testing.T) {
 	env := testEnv()
 	env.Policy = nil

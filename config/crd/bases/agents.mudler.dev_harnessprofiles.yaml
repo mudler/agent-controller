@@ -68,7 +68,9 @@ spec:
                 - claude-code
                 type: string
               login:
-                description: Login names a Login of kind model-api-key or claude-credentials.
+                description: |-
+                  Login names a Login of kind model-api-key, or, for the claude-code
+                  harness, claude-credentials or claude-setup-token.
                 minLength: 1
                 type: string
               model:

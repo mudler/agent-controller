@@ -236,6 +236,7 @@ func TestLoginKindSecretKey(t *testing.T) {
 		v1alpha1.LoginGitHubToken:       "token",
 		v1alpha1.LoginModelAPIKey:       "api-key",
 		v1alpha1.LoginClaudeCredentials: "credentials.json",
+		v1alpha1.LoginClaudeSetupToken:  "token",
 	}
 	for k, w := range want {
 		if got := k.SecretKey(); got != w {

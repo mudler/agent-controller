@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -566,10 +567,10 @@ func (in *LoginInput) value() ([]byte, bool, error) {
 func (in *LoginInput) validate() error {
 	var errs policy.Errors
 	switch in.Kind {
-	case v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials:
+	case v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials, v1alpha1.LoginClaudeSetupToken:
 	default:
 		errs = append(errs, policy.FieldError{Field: "kind", Reason: "unknown login kind",
-			Allowed: []string{string(v1alpha1.LoginGitHubToken), string(v1alpha1.LoginModelAPIKey), string(v1alpha1.LoginClaudeCredentials)}})
+			Allowed: []string{string(v1alpha1.LoginGitHubToken), string(v1alpha1.LoginModelAPIKey), string(v1alpha1.LoginClaudeCredentials), string(v1alpha1.LoginClaudeSetupToken)}})
 	}
 	if in.Kind != v1alpha1.LoginGitHubToken && (len(in.Repos) > 0 || in.EgressAll) {
 		errs = append(errs, policy.FieldError{Field: "repos", Reason: "repos and egressAll apply only to github-token logins"})
@@ -583,6 +584,19 @@ func (in *LoginInput) validate() error {
 		errs = append(errs, policy.FieldError{Field: "description", Reason: "must have at most 512 characters"})
 	}
 	return errs.Err()
+}
+
+// setupToken trims the space around a "claude setup-token" token, which a
+// paste or a file adds, and rejects a value that cannot be one. The error
+// never repeats the value.
+func setupToken(value []byte) ([]byte, error) {
+	token := bytes.TrimSpace(value)
+	notPrintable := func(r rune) bool { return r <= ' ' || r > '~' }
+	if len(token) == 0 || token[0] == '{' || bytes.IndexFunc(token, notPrintable) >= 0 {
+		return nil, newAPIError(http.StatusUnprocessableEntity, "value",
+			"must be only the token that claude setup-token prints, on one line")
+	}
+	return token, nil
 }
 
 // PutLogin creates or updates a Login and, when the input has a value,
@@ -601,6 +615,11 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 	value, hasValue, err := in.value()
 	if err != nil {
 		return nil, err
+	}
+	if hasValue && in.Kind == v1alpha1.LoginClaudeSetupToken {
+		if value, err = setupToken(value); err != nil {
+			return nil, err
+		}
 	}
 	if hasValue && (len(value) == 0 || len(value) > maxLoginValue) {
 		return nil, newAPIError(http.StatusUnprocessableEntity, "value", fmt.Sprintf("must have 1 to %d bytes", maxLoginValue))

@@ -5,19 +5,23 @@ import (
 )
 
 // LoginKind is the kind of credential a Login holds.
-// +kubebuilder:validation:Enum=github-token;model-api-key;claude-credentials
+// +kubebuilder:validation:Enum=github-token;model-api-key;claude-credentials;claude-setup-token
 type LoginKind string
 
 const (
 	LoginGitHubToken       LoginKind = "github-token"
 	LoginModelAPIKey       LoginKind = "model-api-key"
 	LoginClaudeCredentials LoginKind = "claude-credentials"
+	// LoginClaudeSetupToken is the long-lived OAuth token that
+	// "claude setup-token" prints. The launcher gives it to Claude Code as
+	// CLAUDE_CODE_OAUTH_TOKEN.
+	LoginClaudeSetupToken LoginKind = "claude-setup-token"
 )
 
 // SecretKey returns the data key of the Secret that holds the value.
 func (k LoginKind) SecretKey() string {
 	switch k {
-	case LoginGitHubToken:
+	case LoginGitHubToken, LoginClaudeSetupToken:
 		return "token"
 	case LoginModelAPIKey:
 		return "api-key"

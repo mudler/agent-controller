@@ -42,6 +42,16 @@ func harnessKinds(p *v1alpha1.AgentPolicy) []string {
 	return out
 }
 
+// AnthropicAPI is the only endpoint of a claude-setup-token login.
+const AnthropicAPI = "https://api.anthropic.com"
+
+func isAnthropicAPI(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && u.Scheme == "https" && u.User == nil &&
+		strings.EqualFold(u.Hostname(), "api.anthropic.com") &&
+		(u.Port() == "" || u.Port() == "443")
+}
+
 // ValidateHarness checks a harness profile against the policy and logins.
 func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	var errs Errors
@@ -75,10 +85,16 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 		errs.add("login", "login not found")
 	case login.Spec.Kind == v1alpha1.LoginModelAPIKey:
 	case login.Spec.Kind == v1alpha1.LoginClaudeCredentials && h.Harness == v1alpha1.HarnessClaudeCode:
+	case login.Spec.Kind == v1alpha1.LoginClaudeSetupToken && h.Harness == v1alpha1.HarnessClaudeCode:
+		// The token authenticates a Claude subscription for about a year.
+		// No other server may receive it.
+		if !isAnthropicAPI(h.Endpoint) {
+			errs.add("endpoint", "a claude-setup-token login serves only the Anthropic API", AnthropicAPI)
+		}
 	default:
 		allowed := []string{string(v1alpha1.LoginModelAPIKey)}
 		if h.Harness == v1alpha1.HarnessClaudeCode {
-			allowed = append(allowed, string(v1alpha1.LoginClaudeCredentials))
+			allowed = append(allowed, string(v1alpha1.LoginClaudeCredentials), string(v1alpha1.LoginClaudeSetupToken))
 		}
 		errs.add("login", fmt.Sprintf("login kind %s cannot serve harness %s", login.Spec.Kind, h.Harness), allowed...)
 	}

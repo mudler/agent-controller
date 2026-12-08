@@ -61,6 +61,7 @@ func testEnv() Env {
 			"gh-all":        ghEgress,
 			"model-example": login("model-example", v1alpha1.LoginModelAPIKey),
 			"claude-file":   login("claude-file", v1alpha1.LoginClaudeCredentials),
+			"claude-token":  login("claude-token", v1alpha1.LoginClaudeSetupToken),
 		},
 		Harnesses: map[string]*v1alpha1.HarnessProfile{"nib-default": testHarness()},
 		HarnessVersions: map[v1alpha1.HarnessKind][]string{

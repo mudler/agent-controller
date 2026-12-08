@@ -61,6 +61,7 @@ spec:
                 - github-token
                 - model-api-key
                 - claude-credentials
+                - claude-setup-token
                 type: string
               repos:
                 description: |-

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/mudler/agent-controller/api/v1alpha1"
 )
 
 func TestLoginsPageServed(t *testing.T) {
@@ -55,6 +57,11 @@ func TestLoginsPageHasNoInlineScriptOrData(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(data)
+	for _, kind := range []v1alpha1.LoginKind{v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials, v1alpha1.LoginClaudeSetupToken} {
+		if !strings.Contains(html, `<option value="`+string(kind)+`">`) {
+			t.Errorf("page does not offer kind %s", kind)
+		}
+	}
 	if strings.Count(html, "<script") != 1 || !strings.Contains(html, `<script src="/logins.js" defer></script>`) {
 		t.Errorf("page must load only /logins.js and have no inline script")
 	}

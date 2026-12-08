@@ -234,3 +234,19 @@ func TestComposePrompt(t *testing.T) {
 		t.Errorf("with task: %q, want %q", got, want)
 	}
 }
+
+// The launcher picks the delivery of the value from the login kind.
+func TestResolveClaudeSetupTokenLogin(t *testing.T) {
+	h := exampleHarness()
+	h.Spec.Harness = v1alpha1.HarnessClaudeCode
+	gh, model := exampleLogins()
+	model.Spec.Kind = v1alpha1.LoginClaudeSetupToken
+	spec, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := RunSpecLogin{Name: model.Name, Kind: "claude-setup-token"}
+	if spec.Logins.Model != want {
+		t.Errorf("model login = %+v, want %+v", spec.Logins.Model, want)
+	}
+}

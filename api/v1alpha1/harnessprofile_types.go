@@ -17,7 +17,8 @@ type HarnessProfileSpec struct {
 	// allows insecure endpoints; http endpoints must carry an explicit port.
 	// +kubebuilder:validation:Pattern=`^(https://|http://)`
 	Endpoint string `json:"endpoint"`
-	// Login names a Login of kind model-api-key or claude-credentials.
+	// Login names a Login of kind model-api-key, or, for the claude-code
+	// harness, claude-credentials or claude-setup-token.
 	// +kubebuilder:validation:MinLength=1
 	Login string `json:"login"`
 	// Config holds harness settings. The schema depends on the harness kind.

@@ -16,13 +16,14 @@ Only the owner writes Logins. Agent tokens never get the `logins:write` scope.
 | `github-token` | `token` | `AgentProfile.spec.github` | A GitHub token. `repos` lists the repositories it may be used for. |
 | `model-api-key` | `api-key` | `HarnessProfile.spec.login` | The API key of a model endpoint. |
 | `claude-credentials` | `credentials.json` | `HarnessProfile.spec.login` (harness `claude-code`) | The Claude Code login file, for example a Claude subscription. |
+| `claude-setup-token` | `token` | `HarnessProfile.spec.login` (harness `claude-code`) | The long-lived token that `claude setup-token` prints. See [Claude setup token](#claude-setup-token). |
 
 ## Sharing one Login
 
 A Login is referenced by name, so many profiles can use the same Login:
 
-- Many `HarnessProfile` objects can name one `model-api-key` or
-  `claude-credentials` Login.
+- Many `HarnessProfile` objects can name one `model-api-key`,
+  `claude-credentials` or `claude-setup-token` Login.
 - Many `AgentProfile` objects can name one `github-token` Login, as long as
   each profile repository is in the Login's `repos`.
 
@@ -124,3 +125,110 @@ upload the file as a `claude-credentials` Login.
 The file holds OAuth tokens that expire. A sandbox does not write a refreshed
 token back to the Login. When runs fail to log in, log in again on your
 machine and rotate the Login with the new file.
+
+For unattended runs, a [setup token](#claude-setup-token) lasts longer.
+
+## Claude setup token
+
+`claude setup-token` prints a long-lived OAuth token for a Claude
+subscription. Anthropic documents it for CI pipelines and scripts: Claude Code
+reads it from the `CLAUDE_CODE_OAUTH_TOKEN` environment variable. See
+[Generate a long-lived token](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
+for the plans that can create one, how long it lasts and what it cannot do.
+
+A `claude-setup-token` Login holds that token. It has two limits:
+
+- Only a `HarnessProfile` with harness `claude-code` can use it.
+- The endpoint of that profile must be `https://api.anthropic.com`, so no
+  other server receives the token. The `AgentPolicy` must list the endpoint in
+  `modelEndpoints` and `api.anthropic.com:443` in `egress.hosts`.
+
+Create the token on a machine you trust:
+
+```sh
+claude setup-token
+```
+
+Claude Code prints the token and does not save it. Do not put it in a command
+line, a file in a repository or a chat.
+
+### With the API or the Logins page
+
+On the Logins page, choose the kind `claude-setup-token` and paste the token as
+the value. With the REST API:
+
+```sh
+read -rs CLAUDE_TOKEN   # paste the token, then press Enter
+printf %s "$CLAUDE_TOKEN" |
+  jq -Rs '{kind: "claude-setup-token", description: "Claude subscription", value: .}' |
+  curl -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @- \
+    http://localhost:8080/v1/logins/claude-token
+unset CLAUDE_TOKEN
+```
+
+The server removes the space around the value, and rejects a value that has
+more than one word or line.
+
+### With kubectl
+
+```sh
+read -rs CLAUDE_TOKEN
+printf %s "$CLAUDE_TOKEN" |
+  kubectl -n agent-logins create secret generic claude-token \
+    --from-file=token=/dev/stdin
+unset CLAUDE_TOKEN
+kubectl apply -f - <<'EOT'
+apiVersion: agents.mudler.dev/v1alpha1
+kind: Login
+metadata:
+  name: claude-token
+  namespace: agents
+spec:
+  kind: claude-setup-token
+  description: Claude subscription
+EOT
+```
+
+kubectl stores the value as it is, so it must not end with a newline.
+`printf %s` adds none. To rotate, run the same `create secret` command with
+`--dry-run=client -o yaml | kubectl apply -f -`.
+
+### Use it in a harness profile
+
+```yaml
+apiVersion: agents.mudler.dev/v1alpha1
+kind: HarnessProfile
+metadata:
+  name: claude-subscription
+  namespace: agents
+spec:
+  harness: claude-code
+  version: "2.1.0" # a version installed in your runner image
+  model: claude-sonnet-4-5
+  endpoint: https://api.anthropic.com
+  login: claude-token
+```
+
+### What the launcher must do
+
+The controller never reads the value. The resolved run names the Login in
+`logins.model`, with `"kind": "claude-setup-token"`. A launcher that supports
+this kind must:
+
+- read the key `token` of the Secret with the Login name in the logins
+  namespace;
+- set `CLAUDE_CODE_OAUTH_TOKEN` in the environment of the unmodified Claude
+  Code process, and in no other place: not in the resolved run, an argument or
+  a log;
+- not set `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or an `apiKeyHelper`,
+  which Claude Code prefers over the token;
+- not pass `--bare`, because bare mode does not read the token.
+
+A launcher that does not know the kind cannot start these runs. Update the
+launcher before you create a profile that uses one.
+
+agent-controller replaces text that looks like an Anthropic credential (`sk-ant-...`)
+with `[REDACTED]` in the run logs and run messages that the API returns. This does
+not change the Pod logs in the cluster. The launcher must still not print the
+token.
