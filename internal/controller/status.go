@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/mudler/agent-controller/api/v1alpha1"
+	"github.com/mudler/agent-controller/internal/redact"
 )
 
 // Launcher progress steps, in order.
@@ -64,6 +65,8 @@ func ParseTermination(pod *corev1.Pod) (*Termination, bool) {
 		if err := json.Unmarshal([]byte(msg), term); err != nil {
 			return nil, false
 		}
+		// The error becomes the run message, which the API returns.
+		term.Error = redact.String(term.Error)
 		return term, true
 	}
 	return nil, false

@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/mudler/agent-controller/internal/controller"
+	"github.com/mudler/agent-controller/internal/redact"
 )
 
 const (
@@ -43,13 +44,13 @@ func (k *kubeLogStreamer) Stream(ctx context.Context, w io.Writer, namespace, po
 	return copyLines(w, rc)
 }
 
-// copyLines copies r to w one line at a time.
+// copyLines copies r to w one line at a time and redacts credentials.
 func copyLines(w io.Writer, r io.Reader) error {
 	br := bufio.NewReader(r)
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
-			if _, werr := w.Write(line); werr != nil {
+			if _, werr := w.Write(redact.Bytes(line)); werr != nil {
 				return fmt.Errorf("writing log: %w", werr)
 			}
 		}

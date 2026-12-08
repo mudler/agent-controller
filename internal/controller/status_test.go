@@ -144,3 +144,10 @@ func TestFinalPhase(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTerminationRedactsCredentials(t *testing.T) {
+	term, ok := ParseTermination(podWithMessage(LauncherContainer, `{"harnessExit": 1, "error": "login sk-ant-oat01-not-a-real-token refused"}`))
+	if !ok || term.Error != "login [REDACTED] refused" {
+		t.Errorf("ParseTermination() = %+v, %v", term, ok)
+	}
+}
