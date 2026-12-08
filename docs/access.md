@@ -347,9 +347,11 @@ pull request, a file on a machine, the memory volume).
 
 ## What the launcher must do
 
-Update the launcher and apply the new CRDs before you use these fields: an old
-launcher ignores them. The resolved run has these optional keys, with Login
-names only, never a secret value:
+Update the launcher and apply the new CRDs before you use these fields. A run
+that has one of them has `kind: ResolvedRunWithAccess` instead of
+`ResolvedRun`, so an old launcher refuses it. With old CRDs the API server
+removes the fields: check the profile after you create it. The resolved run has
+these optional keys, with Login names only, never a secret value:
 
 ```json
 {

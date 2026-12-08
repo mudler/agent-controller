@@ -36,6 +36,14 @@ type Config struct {
 	RetainPerProfile int
 }
 
+// Kinds of a resolved run. A run with SSH logins, a git identity or home
+// files has its own kind, so that a launcher that does not know these keys
+// refuses the run instead of starting it without them.
+const (
+	RunKind           = "ResolvedRun"
+	RunKindWithAccess = "ResolvedRunWithAccess"
+)
+
 // RunSpec is the resolved run that the launcher reads from RUN_SPEC. The
 // field set and JSON names are a contract with the launcher.
 type RunSpec struct {
@@ -240,7 +248,7 @@ func Resolve(
 	res := prof.Spec.Resources
 	spec := &RunSpec{
 		APIVersion:     v1alpha1.GroupVersion.String(),
-		Kind:           "ResolvedRun",
+		Kind:           RunKind,
 		Run:            run.Name,
 		Namespace:      run.Namespace,
 		Profile:        prof.Name,
@@ -274,6 +282,9 @@ func Resolve(
 	}
 	if err := resolveAccess(spec, &prof.Spec, logins); err != nil {
 		return nil, err
+	}
+	if len(spec.SSH) > 0 || spec.Git != nil || len(spec.HomeFiles) > 0 {
+		spec.Kind = RunKindWithAccess
 	}
 	return spec, nil
 }

@@ -41,6 +41,7 @@ func TestResolveAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		`"kind": "ResolvedRunWithAccess"`,
 		`"destinations": [
         "ci@build.example.com:22"
       ]`,
