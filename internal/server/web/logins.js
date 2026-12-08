@@ -63,7 +63,7 @@ function rotateDialog(login, data) {
     h("p", { class: "muted small" }, KINDS[login.kind].label + " · " + (users.length ? "used by " + users.join(", ") : "not in use") +
       (["expired", "rejected", "expiring"].includes(health.key) ? " · " + health.text.toLowerCase() : "")),
     value.node,
-    hosts && field("New host keys (only if a machine changed)", hosts, "Leave empty to keep the pinned ones."),
+    hosts && field("Host key of each machine", hosts, "Needed with every new key: the pinned ones cannot be read back. Copy them from the machines over a session you trust."),
     check && repo && check.node,
     h("p", { class: "small" }, "Workers keep their approval. Runs already going keep the old value; new runs get the new one."),
     login.kind === "claude-credentials" && callout("info", "info", h("strong", null, "Better: use a Claude subscription token."),
@@ -75,12 +75,16 @@ function rotateDialog(login, data) {
       onPress: async () => {
         message.replaceChildren();
         const body = { ...keptFields(login), ...await value.read() };
-        if (hosts && hosts.value.trim()) {
-          body.knownHosts = hosts.value;
-        }
-        if (!value.has() && !body.knownHosts) {
+        if (!value.has()) {
           message.replaceChildren(errorText(new Error("Give the new value first.")));
           return;
+        }
+        if (hosts) {
+          if (!hosts.value.trim()) {
+            message.replaceChildren(errorText(new Error("Paste the host keys too.")));
+            return;
+          }
+          body.knownHosts = hosts.value;
         }
         const checked = check && check.result();
         if (checked && checked.expiresAt) {
@@ -113,7 +117,9 @@ function deleteDialog(login, data) {
   dialog("Delete “" + login.name + "”?", h("div", null,
     users.length ? [
       h("p", null, users.length + (users.length === 1 ? " worker uses it: " : " workers use it: "), users.map((u, i) => [i > 0 && ", ", h("strong", null, u)]),
-        ". " + (users.length === 1 ? "It stops" : "They stop") + " running at once. If you add a login with the same name later, you must approve " + (users.length === 1 ? "it" : "them") + " again."),
+        ". " + (users.length === 1 ? "It stops" : "They stop") + " running at once. " + (login.kind === "github-token"
+          ? "If you add a login with the same name later, you must approve " + (users.length === 1 ? "it" : "them") + " again."
+          : "A login added later with the same name is used again, not always after a new approval.")),
       h("p", { class: "muted" }, "To change the value only, rotate it instead. That keeps the approvals."),
     ] : h("p", null, "No worker uses it. Its value is removed and cannot be recovered."),
     message),

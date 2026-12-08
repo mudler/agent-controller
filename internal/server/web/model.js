@@ -268,7 +268,10 @@ export function policyLines(policy, harness, spec) {
     return "";
   }
   const out = [];
-  const quote = (v) => (/^[A-Za-z0-9._:/@-]+$/.test(v) ? v : JSON.stringify(v));
+  // The values can come from an agent: anything unusual is quoted and escaped,
+  // so that it stays one value when pasted.
+  const escape = (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0");
+  const quote = (v) => (/^[A-Za-z0-9._:/@-]+$/.test(v) ? v : JSON.stringify(v).replace(/[^\x20-\x7e]/g, escape));
   const list = (indent, values) => values.map((v) => indent + "- " + quote(v));
   if (harness && !(policy.harnesses || []).includes(harness.harness)) {
     out.push("harnesses:", ...list("  ", [harness.harness]));
@@ -296,7 +299,7 @@ export function policyLines(policy, harness, spec) {
   if (!out.length) {
     return "";
   }
-  return ['# In the AgentPolicy "default", in Git', ...out].join("\n");
+  return ['# In the AgentPolicy "default", in Git. It applies to every worker.', ...out].join("\n");
 }
 
 export const usesAccess = (spec) => Boolean((spec.ssh && spec.ssh.length) || spec.git || (spec.homeFiles && spec.homeFiles.length));

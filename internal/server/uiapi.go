@@ -197,6 +197,10 @@ func (s *Store) DryRunProfile(ctx context.Context, id *Identity, in DryRunInput)
 	if err := Require(id, ScopeProfilesWrite); err != nil {
 		return nil, err
 	}
+	// The review shows the metadata of existing logins.
+	if err := Require(id, ScopeRunsRead); err != nil {
+		return nil, err
+	}
 	env, err := s.env(ctx)
 	if err != nil {
 		return nil, err

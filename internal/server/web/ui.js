@@ -1,6 +1,6 @@
 // Parts that more than one page uses.
 
-import { h, icon, append, inline } from "./dom.js";
+import { h, icon, append, inline, visible } from "./dom.js";
 
 // The router is set by app.js.
 export const nav = { go: () => {}, reload: () => {} };
@@ -67,7 +67,7 @@ export function writtenNote(...kids) {
 
 export function copyable(text, ...more) {
   const done = h("span", { class: "muted small", role: "status" });
-  const pre = h("pre", { class: "code text" }, inline(text));
+  const pre = h("pre", { class: "code text" }, visible(text));
   const copy = button("Copy", {
     size: "sm", iconName: "copy",
     onPress: async () => {

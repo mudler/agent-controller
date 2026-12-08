@@ -98,7 +98,7 @@ pages.
 |---|---|---|
 | `GET /v1/whoami` | any token | Name and scopes of the token |
 | `GET /v1/harness-versions` | `runs:read` | Installed harness versions |
-| `POST /v1/profiles?dryRun=true` | `profiles:write` | Check a profile before it exists. The body may describe the harness profile and the metadata of logins that come with it. Nothing is saved |
+| `POST /v1/profiles?dryRun=true` | `profiles:write` and `runs:read` | Check a profile before it exists. The body may describe the harness profile and the metadata of logins that come with it. Nothing is saved |
 | `POST /v1/harnesses?dryRun=true` | `profiles:write` | Check a harness profile |
 | `POST /v1/logins/check` | `logins:write` | Ask GitHub about a token and one repository, with `{"value": "...", "repository": "owner/name"}` |
 
@@ -128,6 +128,11 @@ everything else works.
 A launcher reports one of the last four rows as `reason` in its termination
 message. The controller ignores a value that is not in this list. Without it, a
 failure of the agent program is `HarnessFailed`.
+
+The code of the run shares the sandbox with the program that starts it. A
+launcher must accept `GitHubAuthFailed`, `CloneFailed` and `BranchMismatch`
+only when they come before the agent starts. `ModelLoginRejected` and
+`SSHHostKeyMismatch` come after it, so they are a report and not proof.
 
 `status.logins` names the logins that the admitted run uses. The API derives
 `lastUsedAt` and `lastFailure` of a login from it.

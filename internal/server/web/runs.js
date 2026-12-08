@@ -62,17 +62,18 @@ function explain(ctx, run, data) {
       set(claude ? "Claude did not accept the login" : "The model server did not accept the key",
         ["The " + (login ? KINDS[login.kind].label : "login") + " ", quoted(used.model), expired ? " expired " + ago(login.expiresAt) + ". " : " was refused. ",
           name + " cannot run until you replace it."], rotate(used.model));
-      if (login && login.kind === "claude-credentials") {
-        out.tip = "Tip: a Claude subscription token lasts about a year; login files expire in hours or days.";
-      }
+      // Said from inside the sandbox, where the code of the run also runs.
+      out.tip = "The run itself reported this. If you do not trust its task or repository, check the login before you replace it." +
+        (login && login.kind === "claude-credentials" ? " Tip: a Claude subscription token lasts about a year; login files expire in hours or days." : "");
       break;
     }
     case "GitHubAuthFailed":
       out.iconName = "key";
-      set("GitHub did not accept the token", ["GitHub refused the token ", quoted(used.github), ", or the token cannot see ", inline(repo || "the repository"), "."], rotate(used.github));
+      set("GitHub did not accept the token", ["GitHub refused the token ", quoted(used.github), "."], rotate(used.github));
       break;
     case "CloneFailed":
-      set("The repository could not be fetched", ["GitHub did not deliver ", inline(repo || "the repository"), ". It may be a passing network problem."]);
+      set("The repository could not be fetched", ["GitHub did not deliver ", inline(repo || "the repository"),
+        ". Check that it exists and that the token ", quoted(used.github), " may see it. It can also be a rate limit or a passing network problem."]);
       break;
     case "BranchMismatch":
       set("The worker does not start from the default branch", ["It starts from ", inline(worker ? (worker.spec.repos[0] || {}).branch : "its branch"),
@@ -80,7 +81,7 @@ function explain(ctx, run, data) {
       break;
     case "SSHHostKeyMismatch":
       out.iconName = "key";
-      set("A machine showed a different host key", ["The key pinned in ", quoted((used.access || []).join(", ")),
+      set("A machine showed a different host key", ["The run reported that the key pinned in ", quoted((used.access || []).join(", ")),
         " does not match. Check on the machine itself why it changed before you save the new host key."]);
       break;
     case "PolicyRefused": {
@@ -149,7 +150,9 @@ function timeline(run, harness) {
   const rows = [];
   const row = (label, at, tone, iconName) => rows.push(h("li", { class: tone }, icon(iconName || "check-circle"), h("span", { class: "grow" }, label), h("span", { class: "muted small" }, at ? clock(at, true) : "")));
   row("Queued", run.createdAt, "ok");
-  for (const step of s.steps || []) {
+  // The launcher marks the agent as started when it hands over to the
+  // sandbox, which can still fail before the agent runs.
+  for (const step of (s.steps || []).filter((x) => !(x.name === "harness-started" && BEFORE_WORK.includes(s.reason)))) {
     const label = step.name === "harness-started" && harness ? (harness.spec.harness === "claude-code" ? "Claude Code started" : "Agent started") : STEPS[step.name] || step.name;
     row(label, step.at, "ok");
   }

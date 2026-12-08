@@ -34,7 +34,9 @@ code { background: var(--inset); border-radius: 5px; padding: 1px 6px; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; direction: ltr; }
 .hidden-char { background: var(--warn-wash); color: var(--warn-text); border: 1px solid var(--warn-edge); border-radius: 3px; padding: 0 2px; }
 .foreign-char { background: var(--warn-wash); border-bottom: 2px solid var(--warn); }
-pre.quote, pre.code, pre.log { background: var(--code); border: 1px solid var(--edge); border-radius: 8px; padding: 12px 14px; max-height: 420px; overflow: auto; }
+pre.quote, pre.code, pre.log { background: var(--code); border: 1px solid var(--edge); border-radius: 8px; padding: 12px 14px; overflow: auto; }
+/* What is approved is never cut off; only logs scroll in their own box. */
+pre.log { max-height: 420px; }
 pre.quote { font: inherit; font-size: 14px; line-height: 21px; }
 
 /* Frame. */

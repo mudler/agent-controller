@@ -5,7 +5,7 @@ import { block, h, icon, inline, quoted } from "./dom.js";
 import { ago, ANTHROPIC, cronText, freeName, GITHUB_HOSTS, hostOf, modelName, NAME, persistence, plural, policyLines, usersOf, loginHealth, validSlug } from "./model.js";
 import { button, buttonLink, callout, card, checkbox, chip, copyable, definitions, disclosure, errorText, field, header, input, nav, radio, route, secret, select, table, textarea } from "./ui.js";
 import { githubCheck, MORE_PERMISSIONS, PERMISSIONS, valueInput } from "./secrets.js";
-import { permissions, scheduleFields, startRun } from "./workers.js";
+import { modelSetup, permissions, scheduleFields, startRun } from "./workers.js";
 
 const CLAUDE_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"];
 const STEPS = ["Repository and GitHub", "Model", "What it does", "Review and approve"];
@@ -27,7 +27,8 @@ export function newDraft() {
     files: [],
     schedule: null,
     limits: { minutes: 45, steps: 200, parallel: 1, cpu: "2", memory: "4Gi", workspace: "10Gi", tmp: "2Gi", remember: true },
-    // What this wizard has made, so that a second try does not make it twice.
+    // What this wizard has made. A second try updates these with the answers
+    // as they are then, instead of making them again.
     made: { logins: new Set(), harnesses: new Set(), profiles: new Set() },
     done: null,
   };
@@ -165,13 +166,28 @@ function metadata(login) {
   return { name: login.name, kind, repos, egressAll: Boolean(egressAll) && (kind === "github-token" || kind === "files"), destinations, allowSigning };
 }
 
-function dryRun(draft, p, worker) {
-  const body = { name: worker.name, spec: worker.spec };
-  if (p.newHarness && !draft.made.harnesses.has(p.harnessName)) {
+// dryRun reviews the answers, not what an earlier try stored.
+function dryRun(p, worker) {
+  const body = { name: worker.name, spec: worker.spec, logins: p.logins.map(metadata) };
+  if (p.newHarness) {
     body.harness = p.newHarness;
   }
-  body.logins = p.logins.filter((l) => !draft.made.logins.has(l.name)).map(metadata);
   return api("POST", "/v1/profiles?dryRun=true", body);
+}
+
+// ownName reports a "taken name" that this wizard took itself.
+function ownName(draft, p, worker, problem) {
+  if (problem.reason !== "already exists") {
+    return false;
+  }
+  if (problem.field === "name") {
+    return draft.made.profiles.has(worker.name);
+  }
+  if (problem.field === "harness.name") {
+    return draft.made.harnesses.has(p.harnessName);
+  }
+  const login = /^logins\[(\d+)\]\.name$/.exec(problem.field);
+  return Boolean(login) && draft.made.logins.has(p.logins[Number(login[1])].name);
 }
 
 // create makes the objects in order: logins, model setup, workers. With
@@ -179,18 +195,22 @@ function dryRun(draft, p, worker) {
 // the owner just read.
 async function create(draft, p, reviews, approve) {
   for (const login of p.logins) {
-    if (!draft.made.logins.has(login.name)) {
-      await api("PUT", path("logins", login.name), login.body);
-      draft.made.logins.add(login.name);
-    }
+    await api("PUT", path("logins", login.name), login.body);
+    draft.made.logins.add(login.name);
   }
-  if (p.newHarness && !draft.made.harnesses.has(p.harnessName)) {
-    await api("POST", "/v1/harnesses", p.newHarness);
-    draft.made.harnesses.add(p.harnessName);
+  if (p.newHarness) {
+    if (draft.made.harnesses.has(p.harnessName)) {
+      await api("PUT", path("harnesses", p.harnessName), p.newHarness);
+    } else {
+      await api("POST", "/v1/harnesses", p.newHarness);
+      draft.made.harnesses.add(p.harnessName);
+    }
   }
   const done = [];
   for (const [i, worker] of p.workers.entries()) {
-    if (!draft.made.profiles.has(worker.name)) {
+    if (draft.made.profiles.has(worker.name)) {
+      await api("PUT", path("profiles", worker.name), { spec: worker.spec });
+    } else {
       await api("POST", "/v1/profiles", { name: worker.name, spec: worker.spec });
       draft.made.profiles.add(worker.name);
     }
@@ -446,7 +466,13 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
         return;
       }
       const reader = new FileReader();
-      reader.onload = () => (m.file = { base64: String(reader.result).split(",", 2)[1] || "", name: f.name });
+      reader.onload = () => {
+        m.file = { base64: String(reader.result).split(",", 2)[1] || "", name: f.name };
+        // The chosen file replaces a saved login.
+        m.login = "";
+        m.useFile = true;
+        paint();
+      };
       reader.readAsDataURL(f);
     } } });
     return h("div", { class: "model-body" },
@@ -700,12 +726,11 @@ function whatStep({ data, draft, go, paint, refreshSummary }) {
 function reviewStep({ ctx, data, versions, draft, go, paint }) {
   const out = h("div", { class: "column" }, h("p", { class: "muted" }, "Checking with the server…"));
   const p = plan(draft, data, versions);
-  Promise.all(p.workers.map((w) => dryRun(draft, p, w))).then((reviews) => {
+  Promise.all(p.workers.map((w) => dryRun(p, w))).then((reviews) => {
     if (!ctx.current() || draft.step !== 3) {
       return;
     }
-    // A name that this wizard made itself is not taken by someone else.
-    const problems = reviews.map((r, i) => (r.problems || []).filter((x) => !(x.field === "name" && draft.made.profiles.has(p.workers[i].name))));
+    const problems = reviews.map((r, i) => (r.problems || []).filter((x) => !ownName(draft, p, p.workers[i], x)));
     const bad = problems.some((x) => x.length);
     const message = h("div", { role: "status" });
     const buttons = [];
@@ -720,12 +745,14 @@ function reviewStep({ ctx, data, versions, draft, go, paint }) {
         draft.model.key = "";
         draft.model.file = null;
         draft.ssh.key = null;
-        draft.done = { workers: done, plan: p };
+        draft.github.check = null;
+        const logins = p.logins.map((l) => ({ name: l.name, body: { kind: l.body.kind } }));
+        draft.done = { workers: done, plan: { ...p, logins } };
         paint();
       } catch (err) {
         buttons.forEach((b) => (b.disabled = false));
         const made = [...draft.made.logins, ...draft.made.harnesses, ...draft.made.profiles];
-        message.replaceChildren(errorText(err), made.length ? h("p", { class: "small" }, "Already created: ", inline(made.join(", ")), ". Press Create again to finish; nothing is made twice.") : "");
+        message.replaceChildren(errorText(err), made.length ? h("p", { class: "small" }, "Already created: ", inline(made.join(", ")), ". Press Create again to finish: these are updated, not made twice.") : "");
       }
     };
     buttons.push(button("Create, approve later", { disabled: bad, onPress: run(false) }),
@@ -742,7 +769,8 @@ function reviewStep({ ctx, data, versions, draft, go, paint }) {
             h("ul", { class: "plain" }, problems[i].map((x) => h("li", null, inline(x.field + ": " + x.reason)))),
             policyLines(data.policy, r.harness, r.spec) && copyable(policyLines(data.policy, r.harness, r.spec))),
           permissions(r.spec, r.harness, r.logins, r.hosts),
-          h("h3", null, "Standing instructions"), block(r.spec.prompt, "quote"));
+          h("h3", null, "Standing instructions"), block(r.spec.prompt, "quote"),
+          h("h3", null, "Model setup"), modelSetup(r.spec, r.harness));
       }),
       disclosure("code", "What will be created",
         [created, " new " + (created === 1 ? "login" : "logins") + ", " + plural(p.newHarness ? 1 : 0, "model setup") + ", " + plural(p.workers.length, "worker") + ". Shown with their technical names."],

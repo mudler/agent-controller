@@ -426,6 +426,8 @@ func TestDryRunScopesAndInput(t *testing.T) {
 	ts.mustDo("POST", "/v1/profiles?dryRun=true", "reader-token", draftRequest(), http.StatusForbidden)
 	ts.mustDo("POST", "/v1/harnesses?dryRun=true", "reader-token",
 		harnessBody{Name: "x", Spec: testHarnessSpec()}, http.StatusForbidden)
+	// A dry run shows login metadata, so it needs the scope that reads it.
+	ts.mustDo("POST", "/v1/profiles?dryRun=true", "writer-token", draftRequest(), http.StatusForbidden)
 	// Anything but true must not silently create.
 	for _, q := range []string{"dryRun=1", "dryRun=yes", "dryRun=", "dryRun=false&dryRun=true"} {
 		ts.mustDo("POST", "/v1/profiles?"+q, "owner-token",

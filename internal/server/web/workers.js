@@ -157,7 +157,11 @@ export function scheduleFields(schedule) {
   const cronField = field("Cron expression", cron, "Minute, hour, day of month, month, day of week.");
   const zoneField = field("Time zone", zone);
   const hint = h("p", { class: "hint" });
+  let touched = false;
   const read = () => {
+    if (!touched) {
+      return schedule || null;
+    }
     if (preset.value === "none") {
       return null;
     }
@@ -173,7 +177,10 @@ export function scheduleFields(schedule) {
     hint.textContent = value ? "cron " + value.cron + ". A scheduled run uses the standing instructions as its task." : "";
   };
   for (const el of [preset, at, cron, zone]) {
-    el.addEventListener("change", refresh);
+    el.addEventListener("change", () => {
+      touched = true;
+      refresh();
+    });
   }
   refresh();
   return { node: h("div", { class: "field-grid" }, field("When", preset), atField, cronField, zoneField, hint), read };
@@ -216,6 +223,11 @@ function settingsTab(ctx, data, worker) {
       save.disabled = true;
       message.replaceChildren();
       try {
+        // The form is built from what was read when the page opened.
+        const stored = await api("GET", path("profiles", worker.name));
+        if (JSON.stringify(stored.spec) !== JSON.stringify(spec)) {
+          throw new Error("This worker changed while the page was open. Reload the page and make your change again.");
+        }
         const saved = await api("PUT", path("profiles", worker.name), { spec: next });
         nav.go(saved.spec.validated ? route("workers", worker.name) : route("workers", worker.name, "approve"));
       } catch (err) {
@@ -373,6 +385,14 @@ function loginLines(logins) {
     l.description ? [", note ", quoted(l.description)] : null)));
 }
 
+export function modelSetup(spec, harness) {
+  return definitions([
+    ["Name", inline(spec.harness)], ["Program", inline(harness.harness + " " + harness.version)], ["Model", inline(harness.model)],
+    ["Address", inline(harness.endpoint)], ["Login", inline(harness.login)],
+    ["Settings", harness.config ? block(JSON.stringify(harness.config, null, 2), "code") : "none"],
+  ]);
+}
+
 // everything is the whole version, down to the stored settings.
 function everything(review) {
   const spec = review.spec;
@@ -382,11 +402,7 @@ function everything(review) {
     h("h3", null, "Standing instructions"), block(spec.prompt, "quote"),
     h("p", { class: "muted tiny" }, spec.prompt.replace(/\n$/, "").split("\n").length + " lines, " + spec.prompt.length + " characters"),
     h("h3", null, "Model setup"),
-    definitions([
-      ["Name", inline(spec.harness)], ["Program", inline(harness.harness + " " + harness.version)], ["Model", inline(harness.model)],
-      ["Address", inline(harness.endpoint)], ["Login", inline(harness.login)],
-      ["Settings", harness.config ? block(JSON.stringify(harness.config, null, 2), "code") : "none"],
-    ]),
+    modelSetup(spec, harness),
     h("h3", null, "Logins used"), loginLines(review.logins),
     disclosure("code", "The worker as stored (JSON)", null, block(JSON.stringify(spec, null, 2), "code")),
   ];

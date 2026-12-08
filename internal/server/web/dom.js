@@ -52,7 +52,7 @@ function code(ch) {
 }
 
 // visible returns the nodes that show a value as text.
-export function visible(value) {
+export function visible(value, oneLine) {
   const out = document.createDocumentFragment();
   const text = String(value == null ? "" : value);
   let plain = "";
@@ -63,17 +63,19 @@ export function visible(value) {
     }
   };
   // Long runs of blank lines or spaces can push content out of sight.
-  const parts = text.split(/(\n{6,}| {24,})/);
+  const parts = text.split(/((?:\n[ \t]*){6,}| {24,})/);
   parts.forEach((part, index) => {
     if (index % 2 === 1) {
       flush();
       marks.hidden += 1;
-      const what = part[0] === "\n" ? part.length - 1 + " empty lines" : part.length + " spaces";
+      const what = part[0] === "\n" ? part.split("\n").length - 2 + " empty lines" : part.length + " spaces";
       out.append(h("span", { class: "hidden-char" }, "[" + what + "]"), document.createTextNode(part[0] === "\n" ? "\n" : " "));
       return;
     }
     for (const ch of part) {
-      if (ch !== "\n" && ch !== "\t" && HIDDEN.test(ch)) {
+      // In a value shown inside a sentence, a line break could pass for a
+      // line of the page.
+      if (ch === "\n" || ch === "\t" ? oneLine : HIDDEN.test(ch)) {
         flush();
         marks.hidden += 1;
         out.append(h("span", { class: "hidden-char" }, "[" + code(ch) + "]"));
@@ -91,7 +93,7 @@ export function visible(value) {
 }
 
 export function inline(value, cls) {
-  return h("span", { class: "text" + (cls ? " " + cls : "") }, visible(value));
+  return h("span", { class: "text" + (cls ? " " + cls : "") }, visible(value, true));
 }
 
 export function block(value, cls) {

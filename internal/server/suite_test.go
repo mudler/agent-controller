@@ -47,6 +47,7 @@ func testTokens() staticTokens {
 		"agent-token":  {Name: "planner", Scopes: map[Scope]bool{ScopeRunsRead: true, ScopeRunsWrite: true, ScopeProfilesWrite: true}},
 		"reader-token": {Name: "reader", Scopes: map[Scope]bool{ScopeRunsRead: true}},
 		"none-token":   {Name: "nobody", Scopes: map[Scope]bool{}},
+		"writer-token": {Name: "writer", Scopes: map[Scope]bool{ScopeProfilesWrite: true}},
 	}
 }
 
