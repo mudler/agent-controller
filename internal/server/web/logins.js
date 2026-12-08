@@ -40,7 +40,7 @@ async function load() {
     body.replaceChildren();
     for (const l of logins) {
       const tr = document.createElement("tr");
-      tr.append(cell(l.name), cell(l.kind), cell((l.destinations || l.repos || []).join(", ") + (l.allowSigning ? " (also signs)" : "")), cell(l.egressAll ? "yes" : "no"),
+      tr.append(cell(l.name), cell(l.kind), cell(((l.repos || []).includes("*") ? ["all repositories"] : l.destinations || l.repos || []).join(", ") + (l.allowSigning ? " (also signs)" : "")), cell(l.egressAll ? "yes" : "no"),
         cell(l.description), cell(l.rotatedAt), cell(l.rotatedBy));
       const td = document.createElement("td");
       const del = document.createElement("button");

@@ -36,7 +36,7 @@ const (
 	maxLoginValue = 256 * 1024
 )
 
-var loginRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)$`)
+var loginRepoPattern = regexp.MustCompile(`^(\*|[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*))$`)
 
 // Store holds the handlers shared by REST and MCP. Every method checks the
 // scope of the caller first.
@@ -677,7 +677,7 @@ func (in *LoginInput) validate() error {
 	errs = append(errs, in.validateSSH()...)
 	for i, r := range in.Repos {
 		if !loginRepoPattern.MatchString(r) {
-			errs = append(errs, policy.FieldError{Field: fmt.Sprintf("repos[%d]", i), Reason: "must be owner/name or owner/*"})
+			errs = append(errs, policy.FieldError{Field: fmt.Sprintf("repos[%d]", i), Reason: "must be owner/name, owner/* or *"})
 		}
 	}
 	if len(in.Description) > 512 {

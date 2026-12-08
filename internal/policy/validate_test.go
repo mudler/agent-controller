@@ -615,3 +615,30 @@ func TestValidateProfileRejectsDotSlugs(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoAllowedAll(t *testing.T) {
+	l := login("gh", v1alpha1.LoginGitHubToken, "*")
+	tests := map[string]bool{
+		"example-org/one": true,
+		"Other_Org/a.b":   true,
+		"no-slash":        false,
+		"a/b/c":           false,
+		"a/":              false,
+		"/b":              false,
+		"a/..":            false,
+		"a/*":             false,
+		"*":               false,
+		"":                false,
+	}
+	for slug, want := range tests {
+		if got := RepoAllowed(l, slug); got != want {
+			t.Errorf("RepoAllowed(%q) = %v, want %v", slug, got, want)
+		}
+	}
+	// A star inside a longer pattern is not a wildcard.
+	for _, pattern := range []string{"**", "*/*", "*/one", "example*/one"} {
+		if RepoAllowed(login("gh", v1alpha1.LoginGitHubToken, pattern), "example-org/one") {
+			t.Errorf("pattern %q matched", pattern)
+		}
+	}
+}

@@ -446,3 +446,24 @@ func TestRESTHarnessConfigEditResetsModelEditKeeps(t *testing.T) {
 		t.Error("config edit kept validated")
 	}
 }
+
+func TestRESTLoginAllRepositories(t *testing.T) {
+	ts := newTestServer(t)
+	put := func(name, kind, pattern string) (int, string) {
+		return ts.do(http.MethodPut, "/v1/logins/"+name, "owner-token", map[string]any{"kind": kind, "repos": []string{pattern}, "value": "x"})
+	}
+	if status, body := put("all", "github-token", "*"); status != 200 {
+		t.Fatalf("*: %d %s", status, body)
+	}
+	for _, pattern := range []string{"*/name", "a*/b", "**"} {
+		status, body := put("bad", "github-token", pattern)
+		if status != 422 || !strings.Contains(body, `owner/name, owner/* or *`) {
+			t.Errorf("%q: %d %s", pattern, status, body)
+		}
+	}
+	for _, kind := range []string{"model-api-key", "files"} {
+		if status, _ := put("other", kind, "*"); status != 422 {
+			t.Errorf("%s: %d", kind, status)
+		}
+	}
+}

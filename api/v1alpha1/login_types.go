@@ -48,6 +48,9 @@ func (k LoginKind) SecretKey() string {
 	}
 }
 
+// AllRepos is the Repos entry that allows every repository.
+const AllRepos = "*"
+
 // LoginSpec is the metadata of a credential. The value is in a Secret with
 // the same name in the logins namespace.
 // +kubebuilder:validation:XValidation:rule="self.kind == 'github-token' || !has(self.repos) || size(self.repos) == 0",message="repos applies only to github-token logins"
@@ -57,8 +60,8 @@ func (k LoginKind) SecretKey() string {
 type LoginSpec struct {
 	Kind LoginKind `json:"kind"`
 	// Repos lists the repositories a github-token may serve, as
-	// "owner/name" or "owner/*".
-	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)$`
+	// "owner/name", "owner/*", or "*" for all repositories.
+	// +kubebuilder:validation:items:Pattern=`^(\*|[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*))$`
 	// +optional
 	Repos []string `json:"repos,omitempty"`
 	// EgressAll allows profiles with egress mode "all" to use this

@@ -193,7 +193,9 @@ func settings(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec, logi
 		if len(l.Destinations) > 0 {
 			value += "\ndestinations " + strings.Join(l.Destinations, ", ")
 		}
-		if len(l.Repos) > 0 {
+		if slices.Contains(l.Repos, v1alpha1.AllRepos) {
+			value += "\nall repositories"
+		} else if len(l.Repos) > 0 {
 			value += "\nrepositories " + strings.Join(l.Repos, ", ")
 		}
 		if l.AllowSigning {

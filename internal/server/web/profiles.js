@@ -386,7 +386,7 @@ function render(r) {
 
   section("Logins used", bullets((r.logins || []).map((l) =>
     l.name + ": " + l.kind + (l.destinations ? ", " + l.destinations.join(", ") : "") +
-    (l.repos && l.repos.length ? ", repositories " + l.repos.join(", ") : "") + (l.description ? ", " + l.description : "")), "None."));
+    (l.repos && l.repos.length ? (l.repos.includes("*") ? ", all repositories" : ", repositories " + l.repos.join(", ")) : "") + (l.description ? ", " + l.description : "")), "None."));
 
   const raw = el("details");
   raw.append(el("summary", "The profile as stored (JSON)"), block(JSON.stringify(spec, null, 2)));

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mudler/agent-controller/api/v1alpha1"
 )
 
 func (ts *testServer) review(name string) ReviewView {
@@ -131,5 +133,15 @@ func TestPublicURLFlag(t *testing.T) {
 		if err := checkPublicURL(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// The owner reads "all repositories", not a bare star.
+func TestReviewNamesAllRepositories(t *testing.T) {
+	logins := []LoginView{{Name: "gh", Kind: v1alpha1.LoginGitHubToken, Repos: []string{"a/b", "*"}}}
+	got := settings(&v1alpha1.AgentProfileSpec{}, &v1alpha1.HarnessProfileSpec{}, logins)
+	i := slices.IndexFunc(got, func(s setting) bool { return s.field == "Login gh" })
+	if i < 0 || got[i].value != "kind github-token\nall repositories" {
+		t.Errorf("settings = %+v", got)
 	}
 }

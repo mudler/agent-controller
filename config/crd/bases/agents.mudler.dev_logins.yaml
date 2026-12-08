@@ -86,9 +86,9 @@ spec:
               repos:
                 description: |-
                   Repos lists the repositories a github-token may serve, as
-                  "owner/name" or "owner/*".
+                  "owner/name", "owner/*", or "*" for all repositories.
                 items:
-                  pattern: ^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)$
+                  pattern: ^(\*|[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*))$
                   type: string
                 type: array
             required:

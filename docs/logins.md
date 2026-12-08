@@ -13,7 +13,7 @@ Only the owner writes Logins. Agent tokens never get the `logins:write` scope.
 
 | Kind | Secret key | Used by | Value |
 |---|---|---|---|
-| `github-token` | `token` | `AgentProfile.spec.github` | A GitHub token. `repos` lists the repositories it may be used for. |
+| `github-token` | `token` | `AgentProfile.spec.github` | A GitHub token. `repos` lists the repositories it may be used for: `owner/name`, `owner/*`, or `*` for all repositories. |
 | `model-api-key` | `api-key` | `HarnessProfile.spec.login` | The API key of a model endpoint. |
 | `claude-credentials` | `credentials.json` | `HarnessProfile.spec.login` (harness `claude-code`) | The Claude Code login file, for example a Claude subscription. |
 | `claude-setup-token` | `token` | `HarnessProfile.spec.login` (harness `claude-code`) | The long-lived token that `claude setup-token` prints. See [Claude setup token](#claude-setup-token). |
@@ -29,6 +29,10 @@ A Login is referenced by name, so many profiles can use the same Login:
   `claude-credentials` or `claude-setup-token` Login.
 - Many `AgentProfile` objects can name one `github-token` Login, as long as
   each profile repository is in the Login's `repos`.
+
+With `"*"`, a profile can name any repository, so only the permissions of the
+token limit what a run can do. `*` is a wildcard only as the whole entry or as
+the name in `owner/*`. It does not change the egress rules of a run.
 
 Runs that use the same Login can run at the same time. The launcher copies the
 value into each sandbox when the run starts. A rotation applies to the runs

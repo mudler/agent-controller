@@ -244,3 +244,29 @@ func TestLoginKindSecretKey(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginRepoPatterns(t *testing.T) {
+	c := testenv.Client(t)
+	ns := newNamespace(t, c)
+	create := func(kind v1alpha1.LoginKind, pattern string) error {
+		return c.Create(context.Background(), &v1alpha1.Login{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "l-", Namespace: ns},
+			Spec:       v1alpha1.LoginSpec{Kind: kind, Repos: []string{pattern}},
+		})
+	}
+	for _, pattern := range []string{"*", "a/b", "a/*"} {
+		if err := create(v1alpha1.LoginGitHubToken, pattern); err != nil {
+			t.Errorf("%q: %v", pattern, err)
+		}
+	}
+	for _, pattern := range []string{"", "**", "*/*", "*/name", "a*/b", "a/b*", "*a/b", "a", "a/b/c", " *"} {
+		if err := create(v1alpha1.LoginGitHubToken, pattern); err == nil {
+			t.Errorf("%q: accepted", pattern)
+		}
+	}
+	for _, kind := range []v1alpha1.LoginKind{v1alpha1.LoginModelAPIKey, v1alpha1.LoginFiles} {
+		if err := create(kind, "*"); err == nil {
+			t.Errorf("%s with repos: accepted", kind)
+		}
+	}
+}

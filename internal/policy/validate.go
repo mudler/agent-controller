@@ -346,14 +346,15 @@ func RunHosts(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec) []st
 }
 
 // RepoAllowed reports whether a github-token login may serve the repository.
-// A pattern matches exactly or as "owner/*".
+// A pattern matches exactly or as "owner/*". The pattern "*" matches every
+// valid slug.
 func RepoAllowed(login *v1alpha1.Login, slug string) bool {
 	owner, _, ok := strings.Cut(slug, "/")
 	if !ok {
 		return false
 	}
 	for _, pattern := range login.Spec.Repos {
-		if pattern == slug || pattern == owner+"/*" {
+		if pattern == slug || pattern == owner+"/*" || (pattern == v1alpha1.AllRepos && ValidSlug(slug)) {
 			return true
 		}
 	}
