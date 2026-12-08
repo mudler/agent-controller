@@ -76,7 +76,10 @@ Any client of Streamable HTTP MCP can use the server: the address is
 ## Approvals
 
 A profile that the agent creates, or changes in a way that widens its access,
-does not run until the owner approves it:
+does not run until the owner approves it. The agent hands the owner the review
+link (`/profiles/<name>`), where they read the profile and approve it with the
+owner token. Without SSH, git identity or home files, the API also works
+directly:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $OWNER_TOKEN" \

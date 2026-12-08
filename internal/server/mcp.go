@@ -138,6 +138,25 @@ type profileSummary struct {
 	Version   int64               `json:"version"`
 	Schedule  *v1alpha1.Schedule  `json:"schedule"`
 	Memory    v1alpha1.MemoryMode `json:"memory"`
+	ReviewURL string              `json:"reviewURL"`
+}
+
+// linkedProfile is a profile with the page where the owner approves it.
+type linkedProfile struct {
+	*ProfileView
+	ReviewURL string `json:"reviewURL"`
+	Approval  string `json:"approval,omitempty"`
+}
+
+func (t *mcpTools) linked(v *ProfileView, err error) (*mcp.CallToolResult, any, error) {
+	if err != nil {
+		return result(nil, err)
+	}
+	out := linkedProfile{ProfileView: v, ReviewURL: t.s.reviewURL(v.Name)}
+	if !v.Spec.Validated {
+		out.Approval = "This profile does not run until the owner approves it. Give them reviewURL. You cannot approve it."
+	}
+	return result(out, nil)
 }
 
 // loginSummary is one entry of list_logins: name and kind, and for an
@@ -174,15 +193,16 @@ func (t *mcpTools) register(srv *mcp.Server) {
 					Version:   p.Status.Version,
 					Schedule:  p.Spec.Schedule,
 					Memory:    p.Spec.Memory,
+					ReviewURL: s.reviewURL(p.Name),
 				})
 			}
 			return result(out, nil)
 		})
-	mcp.AddTool(srv, tool("get_profile", "Return one agent profile: name, spec and status."),
+	mcp.AddTool(srv, tool("get_profile", "Return one agent profile: name, spec, status, whether it is approved, and reviewURL, the page where the owner approves it."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
-			return result(s.GetProfile(ctx, identityOf(req), in.Name))
+			return t.linked(s.GetProfile(ctx, identityOf(req), in.Name))
 		})
-	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run. Optional fields: ssh (names of ssh-key logins), git (name, email, signingKey) and homeFiles (path relative to the home, mode, and content or the name of a files login). Never put a secret in content."),
+	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run: give the person the reviewURL of the result. Optional fields: ssh (names of ssh-key logins), git (name, email, signingKey) and homeFiles (path relative to the home, mode, and content or the name of a files login). Never put a secret in content."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -192,9 +212,9 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			if err := decodeSpec(in.Spec, &spec); err != nil {
 				return result(nil, err)
 			}
-			return result(s.CreateProfile(ctx, id, in.Name, spec))
+			return t.linked(s.CreateProfile(ctx, id, in.Name, spec))
 		})
-	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress, harness, ssh, git or homeFiles clears validation."),
+	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress, harness, ssh, git or homeFiles clears validation; give the person the reviewURL of the result."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -204,7 +224,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			if err := decodeSpec(in.Spec, &spec); err != nil {
 				return result(nil, err)
 			}
-			return result(s.UpdateProfile(ctx, id, in.Name, spec))
+			return t.linked(s.UpdateProfile(ctx, id, in.Name, spec))
 		})
 	mcp.AddTool(srv, tool("suspend_profile", "Suspend or resume the schedule of an agent profile."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in suspendInput) (*mcp.CallToolResult, any, error) {

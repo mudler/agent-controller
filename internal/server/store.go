@@ -41,6 +41,8 @@ var loginRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)
 // Store holds the handlers shared by REST and MCP. Every method checks the
 // scope of the caller first.
 type Store struct {
+	// PublicURL is the address people use to open the pages, if known.
+	PublicURL string
 	// C reads and writes the API. It should not be cached, so the server
 	// needs no list or watch beyond what it serves.
 	C                client.Client
@@ -65,6 +67,9 @@ type ProfileView struct {
 	Name   string                      `json:"name"`
 	Spec   v1alpha1.AgentProfileSpec   `json:"spec"`
 	Status v1alpha1.AgentProfileStatus `json:"status"`
+	// Approved reports whether runs can use the profile as it is now. It is
+	// set when profiles are read.
+	Approved *bool `json:"approved,omitempty"`
 }
 
 // HarnessView is the API shape of a HarnessProfile.
@@ -176,9 +181,16 @@ func (s *Store) ListProfiles(ctx context.Context, id *Identity) ([]ProfileView, 
 	if err := s.C.List(ctx, list, client.InNamespace(s.Namespace)); err != nil {
 		return nil, fmt.Errorf("listing profiles: %w", err)
 	}
+	env, err := s.env(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ProfileView, 0, len(list.Items))
 	for i := range list.Items {
-		out = append(out, *profileView(&list.Items[i]))
+		v := profileView(&list.Items[i])
+		approved := policy.ValidationCurrent(env, &list.Items[i])
+		v.Approved = &approved
+		out = append(out, *v)
 	}
 	slices.SortFunc(out, func(a, b ProfileView) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
@@ -193,7 +205,14 @@ func (s *Store) GetProfile(ctx context.Context, id *Identity, name string) (*Pro
 	if err := s.C.Get(ctx, s.key(name), p); err != nil {
 		return nil, fmt.Errorf("getting profile: %w", err)
 	}
-	return profileView(p), nil
+	env, err := s.env(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v := profileView(p)
+	approved := policy.ValidationCurrent(env, p)
+	v.Approved = &approved
+	return v, nil
 }
 
 var errValidatedByOwner = newAPIError(http.StatusForbidden, "validated", "only POST /v1/profiles/{name}/validate sets validated")
@@ -273,6 +292,7 @@ func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name, digest 
 		return nil, err
 	}
 	var approved string
+	record := &approvalRecord{ApprovalInfo: ApprovalInfo{By: id.Name}}
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		p := &v1alpha1.AgentProfile{}
 		if err := s.C.Get(ctx, s.key(name), p); err != nil {
@@ -309,61 +329,33 @@ func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name, digest 
 		}
 		p.Status.ValidatedFor = policy.BindingFor(env, h, gh, &p.Spec)
 		approved = p.Status.ValidatedFor.PrivilegedHash
+		record.ProfileUID, record.Spec, record.Harness, record.Logins = p.UID, p.Spec, h.Spec, reviewLogins(env, h, &p.Spec)
 		return s.C.Status().Update(ctx, p)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.changeProfile(ctx, id, name, func(p *v1alpha1.AgentProfile) error {
+	view, err := s.changeProfile(ctx, id, name, func(p *v1alpha1.AgentProfile) error {
 		env, err := s.env(ctx)
 		if err != nil {
 			return err
 		}
-		if policy.PrivilegedHash(env, &p.Spec) != approved {
+		// A change between the check above and this write is not approved.
+		changed := policy.PrivilegedHash(env, &p.Spec) != approved
+		if h, ok := env.Harnesses[p.Spec.Harness]; digest != "" && (!ok || digest != policy.ReviewDigest(env, h, &p.Spec)) {
+			changed = true
+		}
+		if changed {
 			return newAPIError(http.StatusConflict, "digest", "the profile changed during the approval; review again")
 		}
 		p.Spec.Validated = true
 		return nil
 	})
-}
-
-// ReviewView is what the owner reads before an approval: the full profile,
-// with the content of its inline files, and the logins it uses. It holds no
-// login value.
-type ReviewView struct {
-	Name    string                      `json:"name"`
-	Digest  string                      `json:"digest"`
-	Spec    v1alpha1.AgentProfileSpec   `json:"spec"`
-	Harness v1alpha1.HarnessProfileSpec `json:"harness"`
-	Logins  []LoginView                 `json:"logins"`
-}
-
-// ReviewProfile returns the review of a profile.
-func (s *Store) ReviewProfile(ctx context.Context, id *Identity, name string) (*ReviewView, error) {
-	if err := Require(id, ScopeRunsRead); err != nil {
-		return nil, err
-	}
-	p := &v1alpha1.AgentProfile{}
-	if err := s.C.Get(ctx, s.key(name), p); err != nil {
-		return nil, fmt.Errorf("getting profile: %w", err)
-	}
-	env, err := s.env(ctx)
 	if err != nil {
 		return nil, err
 	}
-	h, ok := env.Harnesses[p.Spec.Harness]
-	if !ok {
-		return nil, newAPIError(http.StatusUnprocessableEntity, "harness", "harness profile not found")
-	}
-	names := append(policy.AccessLogins(&p.Spec), p.Spec.GitHub, h.Spec.Login)
-	slices.Sort(names)
-	logins := []LoginView{}
-	for _, n := range slices.Compact(names) {
-		if l, ok := env.Logins[n]; ok {
-			logins = append(logins, loginView(l))
-		}
-	}
-	return &ReviewView{Name: p.Name, Digest: policy.ReviewDigest(env, h, &p.Spec), Spec: p.Spec, Harness: h.Spec, Logins: logins}, nil
+	s.saveApproval(ctx, name, record)
+	return view, nil
 }
 
 // changeProfile applies mutate, checks the policy, records the previous
@@ -414,6 +406,9 @@ func (s *Store) DeleteProfile(ctx context.Context, id *Identity, name string) er
 	p := &v1alpha1.AgentProfile{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}}
 	if err := s.C.Delete(ctx, p); err != nil {
 		return fmt.Errorf("deleting profile: %w", err)
+	}
+	if err := s.deleteApproval(ctx, name); err != nil {
+		return err
 	}
 	return deleteHistory(ctx, s.C, s.HistoryNamespace, name)
 }

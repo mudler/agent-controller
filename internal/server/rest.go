@@ -15,8 +15,8 @@ import (
 const maxBodyBytes = 1 << 20
 
 // NewHandler returns the HTTP handler of the server: the REST API under
-// /v1, the MCP server at /mcp, the Logins page at /logins and an
-// unauthenticated /healthz.
+// /v1, the MCP server at /mcp, the owner pages at /logins and
+// /profiles, and an unauthenticated /healthz.
 func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	api := &restAPI{s: s, logs: logs}
 	v1 := http.NewServeMux()

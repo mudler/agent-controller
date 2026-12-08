@@ -31,6 +31,7 @@ type ServerConfig struct {
 	Listen           string
 	TokensSecret     string
 	HarnessVersions  string
+	PublicURL        string
 }
 
 // ParseServerFlags parses the flags of the server role.
@@ -44,10 +45,14 @@ func ParseServerFlags(args []string) (ServerConfig, error) {
 	fs.StringVar(&cfg.Listen, "listen", ":8080", "HTTP listen address")
 	fs.StringVar(&cfg.TokensSecret, "tokens-secret", DefaultTokensSecret, "Secret in the agents namespace that holds tokens.json")
 	fs.StringVar(&cfg.HarnessVersions, "harness-versions", "", "installed harness versions, as kind=version[,kind=version]")
+	fs.StringVar(&cfg.PublicURL, "public-url", "", "address people use to open the pages, for the review links that MCP tools return")
 	if err := fs.Parse(args); err != nil {
 		return cfg, fmt.Errorf("parsing server flags: %w", err)
 	}
 	if _, err := controller.ParseHarnessVersions(cfg.HarnessVersions); err != nil {
+		return cfg, err
+	}
+	if err := checkPublicURL(cfg.PublicURL); err != nil {
 		return cfg, err
 	}
 	if cfg.HistoryNamespace == cfg.Namespace {
@@ -88,6 +93,7 @@ func RunServer(ctx context.Context, args []string) error {
 		LoginsNamespace:  cfg.LoginsNamespace,
 		HistoryNamespace: cfg.HistoryNamespace,
 		HarnessVersions:  versions,
+		PublicURL:        cfg.PublicURL,
 	}
 	tokens := NewSecretTokenStore(c, cfg.Namespace, cfg.TokensSecret, tokenReload)
 	srv := &http.Server{

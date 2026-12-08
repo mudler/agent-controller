@@ -226,9 +226,41 @@ try to detect them. **Your review of the content is the control.**
 
 ## Approve a profile
 
-A new profile with `ssh`, `git` or `homeFiles` does not run until the owner
-approves it. Read the review first. It shows the whole profile with the content
-of each inline file, and the Logins with their destinations, never a value:
+A new profile does not run until the owner approves it.
+
+### On the Profiles page
+
+Open `/profiles`, or the link `/profiles/<name>` that an agent gives you, and
+enter the owner token. The page shows:
+
+- what an approval allows, in words: repository, network, SSH, signing and
+  secret files;
+- what changed since the last approval;
+- the prompt, harness and model, network, SSH destinations, git identity, each
+  home file with its content (secret files by name only), budget and schedule.
+
+**Approve this version** approves exactly what the page shows. If the profile or
+a login changed while you were reading, nothing is approved and the page shows
+the new version. Only a token with `profiles:validate` can approve.
+
+An agent may have written any text on the page. It is shown as plain text.
+Invisible and layout characters are marked in red, and letters outside ASCII are
+highlighted, so that one letter cannot pass for another unnoticed.
+
+The MCP tools `get_profile`, `list_profiles`, `create_profile` and
+`update_profile` return `reviewURL`, the link to the page of that profile. Start
+the server with `--public-url=https://agent-controller.example.com` to make it a
+full address; without the flag it is the path only. Check the address of a link
+before you type your token into a page.
+
+Changes of the prompt, model, budget or schedule do not remove an approval. The
+page still lists them under the changes since the last approval.
+
+### With the API
+
+A profile with `ssh`, `git` or `homeFiles` needs the digest of a review. The
+review shows the whole profile with the content of each inline file, and the
+Logins with their destinations, never a value:
 
 ```sh
 curl -s -H "Authorization: Bearer $OWNER_TOKEN" \

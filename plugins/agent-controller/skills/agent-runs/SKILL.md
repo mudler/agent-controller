@@ -68,10 +68,10 @@ and needed again, after:
   This affects every profile that uses it.
 
 After such a change, tell the user the profile name, what you created or
-changed, and that the owner must approve it (`POST
-/v1/profiles/<name>/validate` with the owner token; a profile with SSH, git or
-home files needs the digest from `GET /v1/profiles/<name>/review`). Then stop
-and wait. Do not
+changed, and that the owner must approve it. Give them the `reviewURL` of the
+result as it is: it opens the page where they read and approve the profile. If
+it is only a path, it belongs to the address of the agent-controller server.
+Then stop and wait. Do not
 call `start_run` in a loop, do not make a second profile to get around the
 approval, and do not ask for the owner token. When the user says it is done,
 check `validated` with `list_profiles`.

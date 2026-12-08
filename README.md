@@ -12,7 +12,9 @@ One binary serves two roles. Deploy each role as its own Deployment.
   resolved run to a ConfigMap and creates the launcher Job. It mirrors the Job
   state into the run status and deletes run resources at the end.
 - `agent-controller server` serves the REST API (`/v1`), the MCP server
-  (`/mcp`) and the owner-only Logins page (`/logins`).
+  (`/mcp`) and the owner pages for logins (`/logins`) and profile approval
+  (`/profiles`). Set `--public-url` to the address people use, so that MCP
+  tools return full review links.
 
 ## Custom resources
 

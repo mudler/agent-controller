@@ -74,3 +74,41 @@ func TestLoginsPageHasNoInlineScriptOrData(t *testing.T) {
 		}
 	}
 }
+
+func TestProfilesPageServed(t *testing.T) {
+	srv := httptest.NewServer(NewHandler(&Store{}, staticTokens{}, &fakeStreamer{}))
+	defer srv.Close()
+	for path, ct := range map[string]string{
+		"/profiles":              "text/html",
+		"/profiles/some-profile": "text/html",
+		"/profiles/%3Cscript%3E": "text/html",
+		"/profiles.js":           "text/javascript",
+		"/profiles.css":          "text/css",
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), ct) {
+			t.Fatalf("%s: %d %q", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if resp.Header.Get("Content-Security-Policy") != loginsCSP || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: headers %v", path, resp.Header)
+		}
+		text := string(body)
+		// The page is static: nothing of the request is in it.
+		if strings.Contains(text, "some-profile") {
+			t.Errorf("%s reflects the path", path)
+		}
+		for _, banned := range []string{"localStorage", "sessionStorage", "document.cookie", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "style=", "onclick", ".submit()", ".click()"} {
+			if strings.Contains(text, banned) {
+				t.Errorf("%s uses %s", path, banned)
+			}
+		}
+	}
+}
