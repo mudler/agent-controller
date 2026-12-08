@@ -134,8 +134,9 @@ A session ends at its time budget, and a run that waits wastes it. For a long
 job on a machine, tell the agent to:
 
 1. start the job **on the machine** so that it survives the session, for
-   example `nohup sh -c '<job> > log 2>&1; echo $? > status' >/dev/null 2>&1 </dev/null &`
-   in a new job directory, or submit it to a job system;
+   example in a new job directory
+   `mkdir -p DIR && cd DIR && { nohup sh -c '<job> > log 2>&1; echo $? > status' >/dev/null 2>&1 </dev/null & }`
+   (keep the braces, or `ssh` waits for the job), or submit it to a job system;
 2. print how to check it: the machine, the job directory or job ID, and the
    command;
 3. end the session. Do not poll or sleep until the job ends.
