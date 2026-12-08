@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agent-controller": {
+      "type": "http",
+      "url": "${user_config.address}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${user_config.token}"
+      }
+    }
+  }
+}

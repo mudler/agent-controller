@@ -1,0 +1,28 @@
+{
+  "name": "agent-controller",
+  "version": "0.1.0",
+  "description": "Start and follow sandboxed agent runs on your own agent-controller server.",
+  "author": {
+    "name": "agent-controller",
+    "url": "https://github.com/mudler/agent-controller"
+  },
+  "homepage": "https://github.com/mudler/agent-controller/tree/main/plugins/agent-controller",
+  "repository": "https://github.com/mudler/agent-controller",
+  "license": "Apache-2.0",
+  "keywords": ["agents", "kubernetes", "sandbox", "mcp"],
+  "userConfig": {
+    "address": {
+      "type": "string",
+      "title": "Server address",
+      "description": "The base address of your agent-controller server, without /mcp and without a final slash, for example https://agent-controller.example.com",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "API token",
+      "description": "A token made with 'agent-controller token new'. Give it runs:read, runs:write and, to create profiles, profiles:write. Never use an owner token.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

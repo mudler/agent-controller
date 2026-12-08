@@ -73,6 +73,13 @@ Credentials are `Login` objects. Many profiles and parallel runs can share
 one Login. Create and rotate them with the Logins page, the REST API or
 kubectl. See [docs/logins.md](docs/logins.md).
 
+## Plugin for agents
+
+[`plugins/agent-controller`](plugins/agent-controller/README.md) is a plugin in
+the Claude Code plugin format. It connects an agent to the MCP server of your
+installation and teaches it to use the tools. This repository is also its
+marketplace.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

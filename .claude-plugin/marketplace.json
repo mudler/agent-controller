@@ -1,0 +1,17 @@
+{
+  "name": "agent-controller",
+  "owner": {
+    "name": "agent-controller",
+    "url": "https://github.com/mudler/agent-controller"
+  },
+  "description": "The plugin of agent-controller: sandboxed agent runs on Kubernetes.",
+  "plugins": [
+    {
+      "name": "agent-controller",
+      "source": "./plugins/agent-controller",
+      "description": "Start and follow sandboxed agent runs on your own agent-controller server.",
+      "category": "development",
+      "license": "Apache-2.0"
+    }
+  ]
+}
