@@ -395,3 +395,45 @@ func TestQueueRejectsAccessProfileEditedAfterApproval(t *testing.T) {
 		t.Error("a Job was created")
 	}
 }
+
+// swappedHarness returns other harness settings on a second read of one
+// harness profile, as a concurrent edit would.
+type swappedHarness struct{ client.Reader }
+
+func (s swappedHarness) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	err := s.Reader.Get(ctx, key, obj, opts...)
+	if h, ok := obj.(*v1alpha1.HarnessProfile); ok {
+		h.Spec.Model = "unapproved-model"
+	}
+	return err
+}
+
+// The resolved run comes from the objects whose approval was checked, and a
+// resolved run left by an earlier attempt is replaced.
+func TestAdmitUsesCheckedObjectsAndReplacesOldRunSpec(t *testing.T) {
+	c := testenv.Client(t)
+	ctx := context.Background()
+	ns := newNamespace(t, c)
+	newFixtures(ns).create(t, c)
+	mustCreate(t, c, newTestProfile(ns, "race"))
+	mustCreate(t, c, newRun(ns, "race-1", "race", ptr.To(false)))
+	mustCreate(t, c, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "race-1-spec", Namespace: ns},
+		Data:       map[string]string{RunSpecKey: "old"},
+	})
+	tmpl, err := LoadJobTemplate(filepath.Join("testdata", "job-template.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &QueueReconciler{Client: c, Reader: swappedHarness{c}, Cfg: testConfig(ns), JobTemplate: tmpl}
+	if err := r.admit(ctx, getRun(t, c, ns, "race-1")); err != nil {
+		t.Fatal(err)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "race-1-spec"}, cm); err != nil {
+		t.Fatal(err)
+	}
+	if got := cm.Data[RunSpecKey]; got == "old" || strings.Contains(got, "unapproved-model") {
+		t.Errorf("resolved run = %s", got)
+	}
+}

@@ -230,19 +230,13 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 	if !prof.DeletionTimestamp.IsZero() || policy.ValidateProfile(env, &prof.Spec) != nil || !policy.ValidationCurrent(env, prof) {
 		return errNotAdmissible
 	}
-	h := &v1alpha1.HarnessProfile{}
-	if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: prof.Spec.Harness}, h); err != nil {
-		return fmt.Errorf("getting harness profile: %w", err)
+	// Resolve from the objects that were just checked. Reading them again
+	// could return settings that nobody approved.
+	h, gh := env.Harnesses[prof.Spec.Harness], env.Logins[prof.Spec.GitHub]
+	if h == nil || gh == nil || env.Logins[h.Spec.Login] == nil {
+		return errNotAdmissible
 	}
-	gh := &v1alpha1.Login{}
-	if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: prof.Spec.GitHub}, gh); err != nil {
-		return fmt.Errorf("getting github login: %w", err)
-	}
-	model := &v1alpha1.Login{}
-	if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: h.Spec.Login}, model); err != nil {
-		return fmt.Errorf("getting model login: %w", err)
-	}
-	spec, err := Resolve(r.Cfg, run, prof, h, gh, model, env.Logins)
+	spec, err := Resolve(r.Cfg, run, prof, h, gh, env.Logins[h.Spec.Login], env.Logins)
 	if err != nil {
 		return fmt.Errorf("resolving run: %w", err)
 	}
@@ -261,8 +255,8 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 			return fmt.Errorf("adding finalizer: %w", err)
 		}
 	}
-	if err := r.Create(ctx, spec.ConfigMap(run)); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("creating resolved run: %w", err)
+	if err := r.createRunSpec(ctx, spec.ConfigMap(run), jobName(run)); err != nil {
+		return err
 	}
 	job := BuildJob(r.JobTemplate, r.Cfg, run, spec)
 	if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -278,6 +272,31 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 	run.Status.Message = "launcher Job created"
 	if err := r.Status().Update(ctx, run); err != nil {
 		return fmt.Errorf("setting run Starting: %w", err)
+	}
+	return nil
+}
+
+// createRunSpec writes the resolved run. One left by an earlier attempt that
+// did not reach its Job is replaced: the profile may have changed and been
+// approved again since then. With a Job, the launcher may be reading it, so
+// it stays.
+func (r *QueueReconciler) createRunSpec(ctx context.Context, cm *corev1.ConfigMap, job string) error {
+	err := r.Create(ctx, cm)
+	if apierrors.IsAlreadyExists(err) {
+		switch jerr := r.Reader.Get(ctx, client.ObjectKey{Namespace: cm.Namespace, Name: job}, &batchv1.Job{}); {
+		case jerr == nil:
+			return nil
+		case !apierrors.IsNotFound(jerr):
+			return fmt.Errorf("getting launcher job: %w", jerr)
+		}
+		if derr := r.Delete(ctx, cm.DeepCopy()); derr != nil && !apierrors.IsNotFound(derr) {
+			return fmt.Errorf("deleting the old resolved run: %w", derr)
+		}
+		cm.ResourceVersion = ""
+		err = r.Create(ctx, cm)
+	}
+	if err != nil {
+		return fmt.Errorf("creating resolved run: %w", err)
 	}
 	return nil
 }
