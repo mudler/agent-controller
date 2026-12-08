@@ -49,9 +49,18 @@ Plugins tab (see
 [Plugins](https://localai.io/features/plugins/)). Use the repository form, not
 the URL of the `marketplace.json` file: the plugin has a relative source.
 
-**LocalAI does not yet fill `userConfig` values into an MCP server entry.** The
-plugin gives you the skill, but its MCP server gets no connector ("needs
-settings"). Add the server yourself as a connector:
+**On LocalAI master** (not yet in a release; the last release is 5.2.0), LocalAI
+asks for the two settings after you install or turn on the plugin, as Claude
+Code does. Enter the `address` and the `token` from above.
+
+- LocalAI keeps the token sealed for each person.
+- LocalAI shows the address that the connector connects to.
+- A private or LAN address needs an administrator to allow private connector
+  addresses. Until then, the connector does not reach the server.
+
+**LocalAI releases up to 5.2.0** do not fill the settings into the MCP server
+entry. The plugin gives you the skill, but its MCP server gets no connector
+("needs settings"). Add the server yourself as a connector:
 
 1. Open **Connections**, then **MCP servers**, then **New connector**.
 2. Choose a remote server. Name: `agent-controller`. Address:
