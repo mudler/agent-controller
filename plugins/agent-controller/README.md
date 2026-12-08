@@ -49,9 +49,9 @@ Plugins tab (see
 [Plugins](https://localai.io/features/plugins/)). Use the repository form, not
 the URL of the `marketplace.json` file: the plugin has a relative source.
 
-**LocalAI does not support `userConfig` yet.** Support is being added. Until
-then, the plugin gives you the skill, but its MCP server gets no connector
-("needs settings"). Add the server yourself as a connector:
+**LocalAI does not yet fill `userConfig` values into an MCP server entry.** The
+plugin gives you the skill, but its MCP server gets no connector ("needs
+settings"). Add the server yourself as a connector:
 
 1. Open **Connections**, then **MCP servers**, then **New connector**.
 2. Choose a remote server. Name: `agent-controller`. Address:

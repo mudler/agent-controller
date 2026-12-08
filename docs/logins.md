@@ -139,9 +139,18 @@ for the plans that can create one, how long it lasts and what it cannot do.
 A `claude-setup-token` Login holds that token. It has two limits:
 
 - Only a `HarnessProfile` with harness `claude-code` can use it.
-- The endpoint of that profile must be `https://api.anthropic.com`, so no
-  other server receives the token. The `AgentPolicy` must list the endpoint in
-  `modelEndpoints` and `api.anthropic.com:443` in `egress.hosts`.
+- The endpoint of that profile must be `https://api.anthropic.com`, so a
+  profile cannot send model requests with the token to another server. The
+  `AgentPolicy` must list the endpoint in `modelEndpoints` and
+  `api.anthropic.com:443` in `egress.hosts`.
+
+The endpoint rule does not hide the token from the agent. The token is in the
+environment of Claude Code, so a command that the agent runs may read it. Such a
+command can send it to any host that the run can reach. Use this Login only for
+repositories and tasks that you trust, and keep the egress of the profile small.
+
+When you upgrade agent-controller, apply the new CRDs first. With the old CRDs,
+the server writes the Secret and then fails to save the Login.
 
 Create the token on a machine you trust:
 
@@ -192,7 +201,8 @@ EOT
 
 kubectl stores the value as it is, so it must not end with a newline.
 `printf %s` adds none. To rotate, run the same `create secret` command with
-`--dry-run=client -o yaml | kubectl apply -f -`.
+`--dry-run=client -o yaml | kubectl replace -f -`. Do not use `kubectl apply`
+here: it also copies the value into an annotation of the Secret.
 
 ### Use it in a harness profile
 
@@ -230,5 +240,6 @@ launcher before you create a profile that uses one.
 
 agent-controller replaces text that looks like an Anthropic credential (`sk-ant-...`)
 with `[REDACTED]` in the run logs and run messages that the API returns. This does
-not change the Pod logs in the cluster. The launcher must still not print the
-token.
+not change the Pod logs in the cluster. It also does not find a value that is
+encoded or split across lines, or other kinds of credential. The launcher must
+still not print the token.
