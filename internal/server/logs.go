@@ -47,10 +47,11 @@ func (k *kubeLogStreamer) Stream(ctx context.Context, w io.Writer, namespace, po
 // copyLines copies r to w one line at a time and redacts credentials.
 func copyLines(w io.Writer, r io.Reader) error {
 	br := bufio.NewReader(r)
+	redacted := &redact.Lines{}
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
-			if _, werr := w.Write(redact.Bytes(line)); werr != nil {
+			if _, werr := w.Write(redacted.Line(line)); werr != nil {
 				return fmt.Errorf("writing log: %w", werr)
 			}
 		}
