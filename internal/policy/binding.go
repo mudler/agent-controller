@@ -33,7 +33,8 @@ func canonicalConfig(raw *apiextensionsv1.JSON) []byte {
 
 // HarnessApprovalHash is a stable hash of the harness fields that the owner
 // approves: kind, version, endpoint, login and config. The model is left
-// out, so a model change keeps approval.
+// out, so a model change keeps the approval of a profile without access;
+// PrivilegedHash adds it for a profile with access.
 func HarnessApprovalHash(h *v1alpha1.HarnessProfileSpec) string {
 	doc := struct {
 		Harness  v1alpha1.HarnessKind `json:"harness"`
@@ -88,24 +89,23 @@ func digest(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// PrivilegedHash covers everything that decides what the SSH logins, git
-// identity and home files of a profile can do. It also covers the repository
-// and egress next to them, so that an edit past the API drops validation. A
-// profile without the three fields has no hash.
+// PrivilegedHash is the approval hash of a profile with access: an SSH
+// login, a git identity or home files. It covers everything that decides what
+// runs, how often, with which model and endpoint, and what a run can reach:
+// the whole spec, every field of the harness profile and the settings of every
+// login. Any such change drops the approval, also a direct object edit. A
+// profile without access has no hash.
 func PrivilegedHash(env Env, p *v1alpha1.AgentProfileSpec) string {
 	if !usesAccess(p) {
 		return ""
 	}
-	return digest(struct {
-		Harness   string                 `json:"harness"`
-		GitHub    string                 `json:"github"`
-		Repos     []v1alpha1.RepoRef     `json:"repos"`
-		Egress    v1alpha1.ProfileEgress `json:"egress"`
-		SSH       []string               `json:"ssh"`
-		Git       *v1alpha1.GitIdentity  `json:"git"`
-		HomeFiles []v1alpha1.HomeFile    `json:"homeFiles"`
-		Logins    []boundLogin           `json:"logins"`
-	}{p.Harness, p.GitHub, p.Repos, p.Egress, p.SSH, p.Git, p.HomeFiles, boundLogins(env, AccessLogins(p))})
+	// A missing harness profile never counts as validated; the zero value
+	// only keeps the hash defined.
+	h, ok := env.Harnesses[p.Harness]
+	if !ok {
+		h = &v1alpha1.HarnessProfile{}
+	}
+	return ReviewDigest(env, h, p)
 }
 
 // ReviewDigest identifies what the owner saw when they reviewed a profile:

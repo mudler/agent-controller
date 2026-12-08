@@ -269,6 +269,7 @@ type (
 	policySSH   = v1alpha1.PolicySSH
 	gitIdentity = v1alpha1.GitIdentity
 	homeFile    = v1alpha1.HomeFile
+	schedule    = v1alpha1.Schedule
 )
 
 func (ts *testServer) editPolicy(edit func(*policySpec)) {

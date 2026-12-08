@@ -218,6 +218,51 @@ func TestProfileAccessNeedsAReviewedApproval(t *testing.T) {
 	}
 }
 
+// Everything that decides what runs, how often and with which model needs a
+// new approval when the profile has access.
+func TestAccessProfileAnyChangeDropsApproval(t *testing.T) {
+	ts := newTestServer(t)
+	spec := testProfileSpec()
+	spec.Git = &gitIdentity{Name: "Example Bot", Email: "bot@example.com"}
+	agent := ts.mcpSession("agent-token")
+	ts.mustCall(agent, "create_profile", map[string]any{"name": "p", "spec": spec})
+
+	approve := func() {
+		r := decodeInto[ReviewView](t, ts.mustDo(http.MethodGet, "/v1/profiles/p/review", "owner-token", nil, 200))
+		ts.mustDo(http.MethodPost, "/v1/profiles/p/validate", "owner-token", map[string]any{"digest": r.Digest}, 200)
+	}
+	expectDropped := func(what string) {
+		t.Helper()
+		v := decodeInto[ProfileView](t, ts.mustDo(http.MethodGet, "/v1/profiles/p", "reader-token", nil, 200))
+		if v.Spec.Validated || v.Approved == nil || *v.Approved {
+			t.Errorf("%s kept the approval", what)
+		}
+		approve()
+	}
+	update := func(what string) {
+		t.Helper()
+		ts.mustCall(agent, "update_profile", map[string]any{"name": "p", "spec": spec})
+		expectDropped(what)
+	}
+	approve()
+
+	spec.Prompt = "Do something else."
+	update("a new prompt")
+	spec.Budget.Iterations++
+	update("a new budget")
+	spec.Schedule = &schedule{Cron: "* * * * *"}
+	update("a new schedule")
+	ts.mustCall(agent, "suspend_profile", map[string]any{"name": "p", "suspend": true})
+	expectDropped("suspending")
+	ts.mustCall(agent, "suspend_profile", map[string]any{"name": "p", "suspend": false})
+	expectDropped("resuming")
+
+	harness := testHarnessSpec()
+	harness.Model = "other-model"
+	ts.mustCall(agent, "update_harness", map[string]any{"name": "nib-default", "spec": harness})
+	expectDropped("a new model")
+}
+
 // A profile without access fields is approved as before, with no body.
 func TestPlainProfileApprovalNeedsNoDigest(t *testing.T) {
 	ts := newTestServer(t)

@@ -25,7 +25,7 @@ What does limit it:
 - **The machine.** Use a dedicated key for a restricted user, and limit it in
   [`authorized_keys`](#restrict-the-key-on-the-machine). Never use your own key.
 - **Your approval.** A profile with one of the three fields does not run until
-  the owner approves what they reviewed.
+  the owner approves what they reviewed. Any later change removes the approval.
 
 Approving such a profile lets **anyone who can start a run of it** use that
 access, with any task. Approve it only if that is acceptable.
@@ -253,8 +253,8 @@ the server with `--public-url=https://agent-controller.example.com` to make it a
 full address; without the flag it is the path only. Check the address of a link
 before you type your token into a page.
 
-Changes of the prompt, model, budget or schedule do not remove an approval. The
-page still lists them under the changes since the last approval.
+For a profile with `ssh`, `git` or `homeFiles`, **any change removes the
+approval**: see [What removes an approval](#what-removes-an-approval).
 
 ### With the API
 
@@ -273,9 +273,27 @@ jq '{digest}' review.json |
 The digest ties the approval to what you read: if anything changed in between,
 the server refuses and you review again.
 
-The approval is lost when the SSH logins, destinations, git identity, signing
-key or any home file change, and for the reasons that reset any profile
-(repository, GitHub login, egress, harness).
+### What removes an approval
+
+For a profile with `ssh`, `git` or `homeFiles`, an approval holds for exactly
+the version that the owner reviewed. It is lost on any change of:
+
+- the profile: prompt, budget, schedule (also suspending or resuming it),
+  resources, parallel runs, memory, repository, logins, egress, home files;
+- its harness profile: harness, version, model, endpoint, login or settings;
+- a Login it uses: its kind, destinations, `allowSigning` or `egressAll`, or
+  the Login deleted and created again. A rotation of the value keeps it.
+
+The controller checks this each time it starts a run, so a direct edit of an
+object counts too. An edit that is exactly reverted gives the approved version
+again.
+
+For a profile without the three fields, only the repository, GitHub login,
+egress and harness settings other than the model remove the approval.
+
+An approval does not limit the **task** of a run: anyone with `runs:write` can
+add any task to the approved prompt. It also does not fix the content of the
+repository or of the memory volume.
 
 ## Restrict the key on the machine
 

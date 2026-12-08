@@ -51,6 +51,37 @@ func TestNeedsRevalidationNilVersusEmptyHosts(t *testing.T) {
 	}
 }
 
+func TestNeedsRevalidationWithAccess(t *testing.T) {
+	changes := map[string]func(p *v1alpha1.AgentProfileSpec){
+		"prompt":      func(p *v1alpha1.AgentProfileSpec) { p.Prompt = "other" },
+		"budget":      func(p *v1alpha1.AgentProfileSpec) { p.Budget.Iterations = 1 },
+		"resources":   func(p *v1alpha1.AgentProfileSpec) { p.Resources.CPU = resource.MustParse("1") },
+		"schedule":    func(p *v1alpha1.AgentProfileSpec) { p.Schedule = &v1alpha1.Schedule{Cron: "* * * * *"} },
+		"maxParallel": func(p *v1alpha1.AgentProfileSpec) { p.MaxParallel = 1 },
+		"memory":      func(p *v1alpha1.AgentProfileSpec) { p.Memory = v1alpha1.MemoryDisabled },
+		"drop access": func(p *v1alpha1.AgentProfileSpec) { p.SSH = nil },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			old := testProfile()
+			old.SSH = []string{"box"}
+			updated := old.DeepCopy()
+			change(updated)
+			if !NeedsRevalidation(old, updated) {
+				t.Errorf("NeedsRevalidation() = false, want true")
+			}
+		})
+	}
+	old := testProfile()
+	old.SSH = []string{"box"}
+	old.Validated = true
+	updated := old.DeepCopy()
+	updated.Validated = false
+	if NeedsRevalidation(old, updated) {
+		t.Errorf("validated alone must not count as a change")
+	}
+}
+
 func TestHarnessChangeResets(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -368,3 +368,30 @@ func TestQueueHarnessConfigEditRejectsStaleValidation(t *testing.T) {
 		t.Errorf("message = %q", run.Status.Message)
 	}
 }
+
+// A direct edit of a profile with access, past the API, keeps spec.validated
+// but the run must not start.
+func TestQueueRejectsAccessProfileEditedAfterApproval(t *testing.T) {
+	c := testenv.Client(t)
+	ns := newNamespace(t, c)
+	newFixtures(ns).create(t, c)
+	prof := newTestProfile(ns, "access")
+	prof.Spec.Git = &v1alpha1.GitIdentity{Name: "Example Bot", Email: "bot@example.com"}
+	mustCreate(t, c, prof)
+
+	cur := &v1alpha1.AgentProfile{}
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(prof), cur); err != nil {
+		t.Fatal(err)
+	}
+	cur.Spec.Prompt = "Something nobody approved."
+	if err := c.Update(context.Background(), cur); err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, c, newRun(ns, "access-1", "access", nil))
+	startQueue(t, ns, testConfig(ns))
+
+	waitPhase(t, c, ns, "access-1", v1alpha1.PhaseRejected)
+	if jobExists(t, c, ns, "access-1") {
+		t.Error("a Job was created")
+	}
+}

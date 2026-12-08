@@ -45,12 +45,11 @@ func TestReviewShowsStateAndChangesSinceApproval(t *testing.T) {
 		t.Errorf("list: %+v", list)
 	}
 
-	// A prompt change keeps the approval; the owner can still see it.
-	spec.Validated = true
+	// A prompt change drops the approval of a profile with access.
 	spec.Prompt = "Do something else."
 	ts.mustDo(http.MethodPut, "/v1/profiles/p", "agent-token", map[string]any{"spec": spec}, 200)
 	prompt := ts.review("p")
-	if !prompt.Approved || !slices.Equal(changeFields(prompt.Changes), []string{"Prompt"}) || prompt.Changes[0].After != "Do something else." {
+	if prompt.Approved || !slices.Equal(changeFields(prompt.Changes), []string{"Prompt"}) || prompt.Changes[0].After != "Do something else." {
 		t.Errorf("after a prompt change: %v %+v", prompt.Approved, prompt.Changes)
 	}
 

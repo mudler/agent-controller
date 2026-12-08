@@ -325,7 +325,11 @@ function render(r) {
   for (const f of files.filter((x) => x.login)) {
     can.push("Read the secret of login " + f.login + " (as the file " + f.path + ").");
   }
-  section("What an approval allows", bullets(can, ""));
+  const allows = section("What an approval allows", bullets(can, ""));
+  const guarded = Boolean((spec.ssh && spec.ssh.length) || spec.git || files.length);
+  allows.append(el("p", guarded
+    ? "This profile has access. The approval holds for exactly this version: any change to the prompt, budget, schedule, resources, harness, model or logins removes it."
+    : "Later changes of the prompt, model, budget or schedule keep the approval. Changes of the repository, logins, network or harness remove it."));
 
   renderChanges(r);
 

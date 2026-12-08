@@ -161,9 +161,10 @@ type ValidationBinding struct {
 	// version, endpoint, login and config. The model is not part of it.
 	HarnessHash    string    `json:"harnessHash"`
 	GitHubLoginUID types.UID `json:"githubLoginUID"`
-	// PrivilegedHash covers the SSH logins, git identity, home files and
-	// the access settings next to them. It is empty for a profile that has
-	// none of the three.
+	// PrivilegedHash is set for a profile with SSH logins, a git identity or
+	// home files. It covers the whole spec, the harness profile with its
+	// model, and the settings of the logins, so any change drops the
+	// approval. It is empty for a profile that has none of the three.
 	// +optional
 	PrivilegedHash string `json:"privilegedHash,omitempty"`
 }

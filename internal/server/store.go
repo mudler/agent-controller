@@ -249,9 +249,9 @@ func (s *Store) CreateProfile(ctx context.Context, id *Identity, name string, sp
 	return profileView(p), nil
 }
 
-// UpdateProfile replaces a profile spec. It keeps validated unless repos,
-// github, egress or harness change, and a profiles:write token cannot set
-// it.
+// UpdateProfile replaces a profile spec. It keeps validated unless
+// policy.NeedsRevalidation says otherwise, and a profiles:write token cannot
+// set it.
 func (s *Store) UpdateProfile(ctx context.Context, id *Identity, name string, spec v1alpha1.AgentProfileSpec) (*ProfileView, error) {
 	if err := Require(id, ScopeProfilesWrite); err != nil {
 		return nil, err
@@ -266,7 +266,8 @@ func (s *Store) UpdateProfile(ctx context.Context, id *Identity, name string, sp
 	})
 }
 
-// SuspendProfile suspends or resumes the schedule of a profile.
+// SuspendProfile suspends or resumes the schedule of a profile. On a profile
+// with access either one is a change that drops the approval.
 func (s *Store) SuspendProfile(ctx context.Context, id *Identity, name string, suspend bool) (*ProfileView, error) {
 	if err := Require(id, ScopeProfilesWrite); err != nil {
 		return nil, err
@@ -275,7 +276,10 @@ func (s *Store) SuspendProfile(ctx context.Context, id *Identity, name string, s
 		if p.Spec.Schedule == nil {
 			return newAPIError(http.StatusUnprocessableEntity, "schedule", "profile has no schedule")
 		}
-		p.Spec.Schedule.Suspend = suspend
+		updated := p.Spec.DeepCopy()
+		updated.Schedule.Suspend = suspend
+		updated.Validated = p.Spec.Validated && !policy.NeedsRevalidation(&p.Spec, updated)
+		p.Spec = *updated
 		return nil
 	})
 }
@@ -341,7 +345,7 @@ func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name, digest 
 			return err
 		}
 		// A change between the check above and this write is not approved.
-		changed := policy.PrivilegedHash(env, &p.Spec) != approved
+		changed := policy.PrivilegedHash(env, &p.Spec) != approved || policy.NeedsRevalidation(&record.Spec, &p.Spec)
 		if h, ok := env.Harnesses[p.Spec.Harness]; digest != "" && (!ok || digest != policy.ReviewDigest(env, h, &p.Spec)) {
 			changed = true
 		}
@@ -486,7 +490,7 @@ func (s *Store) CreateHarness(ctx context.Context, id *Identity, name string, sp
 
 // UpdateHarness replaces a harness profile spec. A change to the harness,
 // version, endpoint, login or config resets validated on every profile that uses
-// it.
+// it. A model change resets it on the profiles with access.
 func (s *Store) UpdateHarness(ctx context.Context, id *Identity, name string, spec v1alpha1.HarnessProfileSpec) (*HarnessView, error) {
 	if err := Require(id, ScopeProfilesWrite); err != nil {
 		return nil, err
@@ -504,8 +508,15 @@ func (s *Store) UpdateHarness(ctx context.Context, id *Identity, name string, sp
 	}
 	// Reset before the change, so no profile is validated against the new
 	// harness settings even for a moment.
-	if policy.HarnessChangeResets(&current.Spec, &spec) {
-		if err := s.resetProfilesUsing(ctx, id, name); err != nil {
+	var resets func(*v1alpha1.AgentProfileSpec) bool
+	switch {
+	case policy.HarnessChangeResets(&current.Spec, &spec):
+		resets = func(p *v1alpha1.AgentProfileSpec) bool { return p.Harness == name }
+	case current.Spec.Model != spec.Model:
+		resets = func(p *v1alpha1.AgentProfileSpec) bool { return p.Harness == name && policy.UsesAccess(p) }
+	}
+	if resets != nil {
+		if err := s.resetProfiles(ctx, id, resets); err != nil {
 			return nil, err
 		}
 	}

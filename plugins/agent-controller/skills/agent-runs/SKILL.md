@@ -65,7 +65,11 @@ and needed again, after:
 - a change of a profile's repository, branch, GitHub login, egress, harness
   profile, SSH logins, git identity or home files;
 - a change of a harness profile's harness, version, endpoint, login or config.
-  This affects every profile that uses it.
+  This affects every profile that uses it;
+- for a profile with SSH logins, a git identity or home files, **any** change:
+  prompt, budget, schedule (also `suspend_profile`), resources, parallel runs,
+  memory, or the model of its harness profile. Tell the user before you make
+  such a change.
 
 After such a change, tell the user the profile name, what you created or
 changed, and that the owner must approve it. Give them the `reviewURL` of the
