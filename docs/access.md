@@ -275,10 +275,13 @@ Start the job on the machine so that it survives the session, record how to
 check it, and end:
 
 ```sh
-ssh ci@build.example.com \
-  'mkdir -p ~/jobs/build-42 && cd ~/jobs/build-42 &&
-   nohup sh -c "make release > log 2>&1; echo \$? > status" > /dev/null 2>&1 < /dev/null & '
+ssh ci@build.example.com 'mkdir -p ~/jobs/build-42 && cd ~/jobs/build-42 &&
+  { nohup sh -c "make release > log 2>&1; echo \$? > status" > /dev/null 2>&1 < /dev/null & }'
 ```
+
+The braces matter: without them the shell puts the whole `&&` chain in the
+background, and `ssh` waits for the job because the chain still holds its
+output.
 
 Print the job directory and the check command at the end of the run. A later
 run reads `status` and `log`. A job system (systemd user units, a queue) works
