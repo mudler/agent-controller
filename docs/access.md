@@ -67,7 +67,7 @@ not pinned. Wildcards, hashed names and certificate authorities are refused.
 
 ### 2. Create the Login (owner)
 
-Use the Logins page, or the API:
+Use the web UI, or the API:
 
 ```sh
 jq -n --rawfile key ./agent-key --rawfile hosts ./known_hosts \
@@ -228,24 +228,26 @@ try to detect them. **Your review of the content is the control.**
 
 A new profile does not run until the owner approves it.
 
-### On the Profiles page
+### In the web UI
 
-Open `/profiles`, or the link `/profiles/<name>` that an agent gives you, and
-enter the owner token. The page shows:
+Open the worker, or the link that an agent gives you
+(`/profiles/<name>` redirects to the approval page), and enter the owner token.
+The page shows:
 
-- what an approval allows, in words: repository, network, SSH, signing and
-  secret files;
 - what changed since the last approval;
-- the prompt, harness and model, network, SSH destinations, git identity, each
-  home file with its content (secret files by name only), budget and schedule.
+- everything an approval allows, in words: repository, network, SSH, signing,
+  secret files, limits and schedule;
+- the prompt, the model setup and each home file with its content (secret files
+  by name only).
 
 **Approve this version** approves exactly what the page shows. If the profile or
-a login changed while you were reading, nothing is approved and the page shows
-the new version. Only a token with `profiles:validate` can approve.
+a login changed while you were reading, nothing is approved and the page asks
+you to read again. Only a token with `profiles:validate` can approve.
 
 An agent may have written any text on the page. It is shown as plain text.
-Invisible and layout characters are marked in red, and letters outside ASCII are
-highlighted, so that one letter cannot pass for another unnoticed.
+Invisible and layout characters are shown as their code point in a marked box,
+and letters outside ASCII are underlined, so that one letter cannot pass for
+another unnoticed.
 
 The MCP tools `get_profile`, `list_profiles`, `create_profile` and
 `update_profile` return `reviewURL`, the link to the page of that profile. Start

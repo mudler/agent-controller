@@ -38,13 +38,30 @@ Runs that use the same Login can run at the same time. The launcher copies the
 value into each sandbox when the run starts. A rotation applies to the runs
 that start after it. Runs that are already running keep the old value.
 
-## Create or rotate a Login with the API or the Logins page
+## Create or rotate a Login with the API or the web UI
 
-The Logins page at `/logins` needs an owner token. It lists the Logins and
-lets you add, rotate and delete them. A value is a text field or a file upload.
+The Logins page at `/logins` lists the Logins. With an owner token you can add,
+rotate and delete them. Choose the kind first: the form shows only the fields
+of that kind. A saved value is never shown again.
 
-The same with the REST API. `PUT` creates the Login, or rotates it when it
-exists:
+### GitHub token
+
+Create a fine-grained token for the repositories of the worker, with these
+repository permissions:
+
+| Permission | Access | Why |
+|---|---|---|
+| Contents | Read and write | Clone the code and push branches |
+| Pull requests | Read and write | Open and update pull requests |
+| Metadata | Read-only | GitHub adds it |
+
+Add more only if the work needs it: Issues (comment on issues), Actions and
+Commit statuses read-only (read CI results), Workflows (change files in
+`.github/workflows`). The worker can do whatever GitHub lets the token do.
+
+### With the API
+
+`PUT` creates the Login, or rotates it when it exists:
 
 ```sh
 curl -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
@@ -67,6 +84,9 @@ curl -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
 - A new Login and a kind change need a value.
 - To change only the metadata, send the same kind without a value.
 - Each change with a value sets `rotatedAt` and `rotatedBy`.
+- `expiresAt` (RFC 3339) records when the value stops working, and `""` removes
+  it. For a `claude-credentials` file the server reads it from the file. It is
+  information only: nothing is blocked when it passes.
 
 ## Create or rotate a Login with kubectl
 
@@ -170,10 +190,10 @@ claude setup-token
 Claude Code prints the token and does not save it. Do not put it in a command
 line, a file in a repository or a chat.
 
-### With the API or the Logins page
+### With the API or the web UI
 
-On the Logins page, choose the kind `claude-setup-token` and paste the token as
-the value. With the REST API:
+In the web UI, add a login of the kind "Claude subscription token" and paste
+the token. With the REST API:
 
 ```sh
 read -rs CLAUDE_TOKEN   # paste the token, then press Enter

@@ -1,7 +1,7 @@
 // Command agent-controller runs sandboxed agent sessions on Kubernetes.
 //
 // One binary serves two roles: "controller" admits and executes AgentRuns,
-// "server" exposes the REST API, the MCP server and the Logins page.
+// "server" exposes the REST API, the MCP server and the web UI.
 package main
 
 import (
@@ -23,7 +23,7 @@ const usage = `usage: agent-controller <command> [flags]
 
 commands:
   controller   run the controller (admission, schedules, launcher Jobs)
-  server       run the REST API, MCP server and Logins page
+  server       run the REST API, MCP server and web UI
   token        manage API tokens ("token new --name N --scopes a,b")
   version      print the version
 `

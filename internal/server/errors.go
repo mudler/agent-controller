@@ -1,4 +1,4 @@
-// Package server serves the REST API, the MCP server and the Logins page.
+// Package server serves the REST API, the MCP server and the web UI.
 // Both APIs share the Store, so scopes and validation are the same.
 package server
 
