@@ -76,7 +76,11 @@ func bindValidation(t *testing.T, c client.Client, p *v1alpha1.AgentProfile) {
 		c.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: p.Spec.GitHub}, gh) != nil {
 		return
 	}
-	p.Status.ValidatedFor = policy.BindingFor(h, gh)
+	env, err := LoadEnv(ctx, c, p.Namespace, nil)
+	if err != nil {
+		t.Fatalf("loading the policy: %v", err)
+	}
+	p.Status.ValidatedFor = policy.BindingFor(env, h, gh, &p.Spec)
 	if err := c.Status().Update(ctx, p); err != nil {
 		t.Fatalf("binding validation of %s: %v", p.Name, err)
 	}

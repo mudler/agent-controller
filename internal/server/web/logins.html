@@ -23,7 +23,7 @@
     <h2>Stored logins</h2>
     <table>
       <thead>
-        <tr><th>Name</th><th>Kind</th><th>Repos</th><th>Egress all</th><th>Description</th><th>Rotated at</th><th>Rotated by</th><th></th></tr>
+        <tr><th>Name</th><th>Kind</th><th>Repos or SSH destinations</th><th>Egress all</th><th>Description</th><th>Rotated at</th><th>Rotated by</th><th></th></tr>
       </thead>
       <tbody id="logins"></tbody>
     </table>
@@ -40,10 +40,18 @@
         <option value="model-api-key">model-api-key</option>
         <option value="claude-credentials">claude-credentials</option>
         <option value="claude-setup-token">claude-setup-token</option>
+        <option value="ssh-key">ssh-key</option>
+        <option value="ssh-signing-key">ssh-signing-key</option>
+        <option value="files">files</option>
       </select>
       <label for="repos">Repos (github-token only, comma separated, owner/name or owner/*)</label>
       <input id="repos">
-      <label class="inline"><input id="egressAll" type="checkbox"> Allow egress all (github-token only)</label>
+      <label class="inline"><input id="egressAll" type="checkbox"> Allow egress all (github-token and files only)</label>
+      <label for="destinations">SSH destinations (ssh-key only, comma separated, user@host:port)</label>
+      <input id="destinations" spellcheck="false">
+      <label for="knownHosts">Pinned host keys in known_hosts format (ssh-key only, send together with the value)</label>
+      <textarea id="knownHosts" rows="3" spellcheck="false"></textarea>
+      <label class="inline"><input id="allowSigning" type="checkbox"> Also allow commit signing with this key (ssh-key only)</label>
       <label for="description">Description</label>
       <input id="description" maxlength="512">
       <label for="value">Value (leave empty to change metadata only)</label>

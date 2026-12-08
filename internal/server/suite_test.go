@@ -263,3 +263,22 @@ func decodeInto[T any](t *testing.T, body string) T {
 	}
 	return v
 }
+
+type (
+	policySpec  = v1alpha1.AgentPolicySpec
+	policySSH   = v1alpha1.PolicySSH
+	gitIdentity = v1alpha1.GitIdentity
+	homeFile    = v1alpha1.HomeFile
+)
+
+func (ts *testServer) editPolicy(edit func(*policySpec)) {
+	ts.t.Helper()
+	pol := &v1alpha1.AgentPolicy{}
+	if err := ts.c.Get(context.Background(), client.ObjectKey{Namespace: ts.ns, Name: v1alpha1.PolicyName}, pol); err != nil {
+		ts.t.Fatal(err)
+	}
+	edit(&pol.Spec)
+	if err := ts.c.Update(context.Background(), pol); err != nil {
+		ts.t.Fatal(err)
+	}
+}

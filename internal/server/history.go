@@ -21,6 +21,10 @@ const HistoryKey = "history.json"
 // HistoryLimit is how many previous versions are kept.
 const HistoryLimit = 20
 
+// maxHistoryBytes keeps the history below the size limit of a ConfigMap.
+// Home files can make one entry large.
+const maxHistoryBytes = 768 * 1024
+
 // DefaultHistoryNamespace is the default namespace of history ConfigMaps.
 // It is separate from the runs namespace, so the server needs no ConfigMap
 // write access where the launcher reads its resolved runs.
@@ -73,6 +77,10 @@ func appendHistory(ctx context.Context, c client.Client, namespace string, prof 
 		entries = entries[:HistoryLimit]
 	}
 	data, err := json.Marshal(entries)
+	for err == nil && len(data) > maxHistoryBytes && len(entries) > 1 {
+		entries = entries[:len(entries)-1]
+		data, err = json.Marshal(entries)
+	}
 	if err != nil {
 		return fmt.Errorf("encoding history: %w", err)
 	}

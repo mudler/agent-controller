@@ -242,7 +242,7 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 	if err := r.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: h.Spec.Login}, model); err != nil {
 		return fmt.Errorf("getting model login: %w", err)
 	}
-	spec, err := Resolve(r.Cfg, run, prof, h, gh, model)
+	spec, err := Resolve(r.Cfg, run, prof, h, gh, model, env.Logins)
 	if err != nil {
 		return fmt.Errorf("resolving run: %w", err)
 	}

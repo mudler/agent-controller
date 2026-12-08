@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -55,6 +56,66 @@ type RunSpec struct {
 	Resources      RunSpecRes     `json:"resources"`
 	Memory         RunSpecMemory  `json:"memory"`
 	Proxy          RunSpecProxy   `json:"proxy"`
+	// SSH, Git and HomeFiles are left out for a profile without them.
+	SSH       []RunSpecSSH      `json:"ssh,omitempty"`
+	Git       *RunSpecGit       `json:"git,omitempty"`
+	HomeFiles []RunSpecHomeFile `json:"homeFiles,omitempty"`
+}
+
+// RunSpecSSH names an ssh-key Login and its destinations. It never holds a
+// value.
+type RunSpecSSH struct {
+	Name         string   `json:"name"`
+	Destinations []string `json:"destinations"`
+}
+
+// RunSpecGit is the git identity of a run.
+type RunSpecGit struct {
+	Name       string        `json:"name"`
+	Email      string        `json:"email"`
+	SigningKey *RunSpecLogin `json:"signingKey,omitempty"`
+}
+
+// RunSpecHomeFile is a file of the worker home: inline text, or the name of
+// a files Login.
+type RunSpecHomeFile struct {
+	Path    string  `json:"path"`
+	Mode    string  `json:"mode"`
+	Content *string `json:"content,omitempty"`
+	Login   string  `json:"login,omitempty"`
+}
+
+// DefaultHomeFileMode is the mode of a home file that sets none.
+const DefaultHomeFileMode = "0600"
+
+// resolveAccess adds the SSH logins, git identity and home files of a
+// profile to the resolved run.
+func resolveAccess(spec *RunSpec, p *v1alpha1.AgentProfileSpec, logins map[string]*v1alpha1.Login) error {
+	for _, name := range p.SSH {
+		l, ok := logins[name]
+		if !ok || l.Spec.Kind != v1alpha1.LoginSSHKey {
+			return fmt.Errorf("ssh login %s missing or not an ssh-key", name)
+		}
+		spec.SSH = append(spec.SSH, RunSpecSSH{Name: name, Destinations: slices.Clone(l.Spec.Destinations)})
+	}
+	if g := p.Git; g != nil {
+		spec.Git = &RunSpecGit{Name: g.Name, Email: g.Email}
+		if g.SigningKey != "" {
+			l, ok := logins[g.SigningKey]
+			if !ok {
+				return fmt.Errorf("signing login %s missing", g.SigningKey)
+			}
+			spec.Git.SigningKey = &RunSpecLogin{Name: l.Name, Kind: string(l.Spec.Kind)}
+		}
+	}
+	for _, f := range p.HomeFiles {
+		mode := f.Mode
+		if mode == "" {
+			mode = DefaultHomeFileMode
+		}
+		spec.HomeFiles = append(spec.HomeFiles, RunSpecHomeFile{Path: f.Path, Mode: mode, Content: f.Content, Login: f.Login})
+	}
+	return nil
 }
 
 // RunSpecRepo is the repository of a run.
@@ -138,13 +199,14 @@ func (c Config) MemoryClaimName(profile string) string {
 }
 
 // Resolve builds the resolved run from the run, its profile, its harness
-// profile and the two logins.
+// profile, the two logins and, for the access fields, all logins.
 func Resolve(
 	cfg Config,
 	run *v1alpha1.AgentRun,
 	prof *v1alpha1.AgentProfile,
 	h *v1alpha1.HarnessProfile,
 	githubLogin, modelLogin *v1alpha1.Login,
+	logins map[string]*v1alpha1.Login,
 ) (*RunSpec, error) {
 	if len(prof.Spec.Repos) != 1 {
 		return nil, errors.New("profile must have exactly one repository")
@@ -176,7 +238,7 @@ func Resolve(
 	}
 
 	res := prof.Spec.Resources
-	return &RunSpec{
+	spec := &RunSpec{
 		APIVersion:     v1alpha1.GroupVersion.String(),
 		Kind:           "ResolvedRun",
 		Run:            run.Name,
@@ -209,7 +271,11 @@ func Resolve(
 		},
 		Memory: mem,
 		Proxy:  RunSpecProxy{IdleSeconds: cfg.ProxyIdleSeconds},
-	}, nil
+	}
+	if err := resolveAccess(spec, &prof.Spec, logins); err != nil {
+		return nil, err
+	}
+	return spec, nil
 }
 
 // JSON returns the indented JSON form of the resolved run.

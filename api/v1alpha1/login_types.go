@@ -5,7 +5,7 @@ import (
 )
 
 // LoginKind is the kind of credential a Login holds.
-// +kubebuilder:validation:Enum=github-token;model-api-key;claude-credentials;claude-setup-token
+// +kubebuilder:validation:Enum=github-token;model-api-key;claude-credentials;claude-setup-token;ssh-key;ssh-signing-key;files
 type LoginKind string
 
 const (
@@ -16,7 +16,19 @@ const (
 	// "claude setup-token" prints. The launcher gives it to Claude Code as
 	// CLAUDE_CODE_OAUTH_TOKEN.
 	LoginClaudeSetupToken LoginKind = "claude-setup-token"
+	// LoginSSHKey is a private key and pinned known_hosts for the SSH
+	// destinations that the Login declares.
+	LoginSSHKey LoginKind = "ssh-key"
+	// LoginSSHSigningKey is a private key that only signs git commits and
+	// tags.
+	LoginSSHSigningKey LoginKind = "ssh-signing-key"
+	// LoginFiles is the secret content of one file in the worker home.
+	LoginFiles LoginKind = "files"
 )
+
+// KnownHostsKey is the Secret data key of the pinned host keys of an
+// ssh-key login.
+const KnownHostsKey = "known_hosts"
 
 // SecretKey returns the data key of the Secret that holds the value.
 func (k LoginKind) SecretKey() string {
@@ -27,6 +39,10 @@ func (k LoginKind) SecretKey() string {
 		return "api-key"
 	case LoginClaudeCredentials:
 		return "credentials.json"
+	case LoginSSHKey, LoginSSHSigningKey:
+		return "key"
+	case LoginFiles:
+		return "content"
 	default:
 		return ""
 	}
@@ -34,7 +50,10 @@ func (k LoginKind) SecretKey() string {
 
 // LoginSpec is the metadata of a credential. The value is in a Secret with
 // the same name in the logins namespace.
-// +kubebuilder:validation:XValidation:rule="self.kind == 'github-token' || ((!has(self.repos) || size(self.repos) == 0) && (!has(self.egressAll) || !self.egressAll))",message="repos and egressAll apply only to github-token logins"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'github-token' || !has(self.repos) || size(self.repos) == 0",message="repos applies only to github-token logins"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'github-token' || self.kind == 'files' || !has(self.egressAll) || !self.egressAll",message="egressAll applies only to github-token and files logins"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'ssh-key' ? (has(self.destinations) && size(self.destinations) > 0) : (!has(self.destinations) || size(self.destinations) == 0)",message="destinations is required for ssh-key logins and applies only to them"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'ssh-key' || !has(self.allowSigning) || !self.allowSigning",message="allowSigning applies only to ssh-key logins"
 type LoginSpec struct {
 	Kind LoginKind `json:"kind"`
 	// Repos lists the repositories a github-token may serve, as
@@ -42,9 +61,22 @@ type LoginSpec struct {
 	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)$`
 	// +optional
 	Repos []string `json:"repos,omitempty"`
-	// EgressAll allows profiles with egress mode "all" to use this token.
+	// EgressAll allows profiles with egress mode "all" to use this
+	// github-token or files login.
 	// +optional
 	EgressAll bool `json:"egressAll,omitempty"`
+	// Destinations lists the exact user@host:port destinations that an
+	// ssh-key login is for.
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=300
+	// +kubebuilder:validation:items:Pattern=`^[A-Za-z_][A-Za-z0-9_.-]{0,31}@[a-z0-9.-]+:[0-9]{1,5}$`
+	// +listType=set
+	// +optional
+	Destinations []string `json:"destinations,omitempty"`
+	// AllowSigning lets profiles also use this ssh-key login to sign git
+	// commits. Without it, signing needs an ssh-signing-key login.
+	// +optional
+	AllowSigning bool `json:"allowSigning,omitempty"`
 	// +kubebuilder:validation:MaxLength=512
 	// +optional
 	Description string `json:"description,omitempty"`

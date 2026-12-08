@@ -98,7 +98,7 @@ func resolveExample(t *testing.T, mutate func(run *v1alpha1.AgentRun, prof *v1al
 		mutate(run, prof)
 	}
 	gh, model := exampleLogins()
-	spec, err := Resolve(exampleConfig(), run, prof, exampleHarness(), gh, model)
+	spec, err := Resolve(exampleConfig(), run, prof, exampleHarness(), gh, model, nil)
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
@@ -142,7 +142,7 @@ func TestResolveLauncherLock(t *testing.T) {
 	cfg := exampleConfig()
 	cfg.LauncherLockTemplate = "legacy-%s"
 	gh, model := exampleLogins()
-	spec, err := Resolve(cfg, exampleRun(), exampleProfile(), exampleHarness(), gh, model)
+	spec, err := Resolve(cfg, exampleRun(), exampleProfile(), exampleHarness(), gh, model, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestResolveNilConfigIsEmptyObject(t *testing.T) {
 	h := exampleHarness()
 	h.Spec.Config = nil
 	gh, model := exampleLogins()
-	spec, err := Resolve(exampleConfig(), run, prof, h, gh, model)
+	spec, err := Resolve(exampleConfig(), run, prof, h, gh, model, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,12 +199,12 @@ func TestResolveNilConfigIsEmptyObject(t *testing.T) {
 
 func TestResolveRejectsWrongLogins(t *testing.T) {
 	gh, model := exampleLogins()
-	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), exampleHarness(), model, model); err == nil {
+	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), exampleHarness(), model, model, nil); err == nil {
 		t.Error("model login as github: want error")
 	}
 	other := model.DeepCopy()
 	other.Name = "other"
-	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), exampleHarness(), gh, other); err == nil {
+	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), exampleHarness(), gh, other, nil); err == nil {
 		t.Error("model login not the harness login: want error")
 	}
 }
@@ -241,7 +241,7 @@ func TestResolveClaudeSetupTokenLogin(t *testing.T) {
 	h.Spec.Harness = v1alpha1.HarnessClaudeCode
 	gh, model := exampleLogins()
 	model.Spec.Kind = v1alpha1.LoginClaudeSetupToken
-	spec, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, model)
+	spec, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, model, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

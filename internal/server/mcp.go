@@ -140,10 +140,13 @@ type profileSummary struct {
 	Memory    v1alpha1.MemoryMode `json:"memory"`
 }
 
-// loginSummary is one entry of list_logins: name and kind only.
+// loginSummary is one entry of list_logins: name and kind, and for an
+// ssh-key login what it is for. Never a value.
 type loginSummary struct {
-	Name string             `json:"name"`
-	Kind v1alpha1.LoginKind `json:"kind"`
+	Name         string             `json:"name"`
+	Kind         v1alpha1.LoginKind `json:"kind"`
+	Destinations []string           `json:"destinations,omitempty"`
+	AllowSigning bool               `json:"allowSigning,omitempty"`
 }
 
 func tool(name, desc string) *mcp.Tool {
@@ -179,7 +182,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
 			return result(s.GetProfile(ctx, identityOf(req), in.Name))
 		})
-	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run."),
+	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run. Optional fields: ssh (names of ssh-key logins), git (name, email, signingKey) and homeFiles (path relative to the home, mode, and content or the name of a files login). Never put a secret in content."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -191,7 +194,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			return result(s.CreateProfile(ctx, id, in.Name, spec))
 		})
-	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress or harness clears validation."),
+	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress, harness, ssh, git or homeFiles clears validation."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -257,7 +260,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			return result(map[string]string{"deleted": in.Name}, nil)
 		})
-	mcp.AddTool(srv, tool("list_logins", "List login names and kinds. Values are never returned."),
+	mcp.AddTool(srv, tool("list_logins", "List login names and kinds, and the destinations of ssh-key logins. Values are never returned."),
 		func(ctx context.Context, req *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, any, error) {
 			logins, err := s.ListLogins(ctx, identityOf(req))
 			if err != nil {
@@ -265,7 +268,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			out := make([]loginSummary, 0, len(logins))
 			for _, l := range logins {
-				out = append(out, loginSummary{Name: l.Name, Kind: l.Kind})
+				out = append(out, loginSummary{Name: l.Name, Kind: l.Kind, Destinations: l.Destinations, AllowSigning: l.AllowSigning})
 			}
 			return result(out, nil)
 		})

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,6 +27,7 @@ func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	v1.HandleFunc("PUT /v1/profiles/{name}", api.updateProfile)
 	v1.HandleFunc("DELETE /v1/profiles/{name}", api.deleteProfile)
 	v1.HandleFunc("POST /v1/profiles/{name}/validate", api.validateProfile)
+	v1.HandleFunc("GET /v1/profiles/{name}/review", api.reviewProfile)
 	v1.HandleFunc("GET /v1/profiles/{name}/history", api.profileHistory)
 	v1.HandleFunc("GET /v1/harnesses", api.listHarnesses)
 	v1.HandleFunc("POST /v1/harnesses", api.createHarness)
@@ -167,7 +169,28 @@ func (a *restAPI) deleteProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *restAPI) validateProfile(w http.ResponseWriter, r *http.Request) {
-	v, err := a.s.ValidateProfile(r.Context(), identity(r), r.PathValue("name"))
+	if err := Require(identity(r), ScopeProfilesValidate); err != nil {
+		WriteError(w, err)
+		return
+	}
+	// The body is optional: only some profiles need the review digest.
+	var body struct {
+		Digest string `json:"digest"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		err = json.Unmarshal(raw, &body)
+	}
+	if err != nil {
+		WriteError(w, newAPIError(http.StatusUnprocessableEntity, "body", "invalid JSON"))
+		return
+	}
+	v, err := a.s.ValidateProfile(r.Context(), identity(r), r.PathValue("name"), body.Digest)
+	a.respond(w, http.StatusOK, v, err)
+}
+
+func (a *restAPI) reviewProfile(w http.ResponseWriter, r *http.Request) {
+	v, err := a.s.ReviewProfile(r.Context(), identity(r), r.PathValue("name"))
 	a.respond(w, http.StatusOK, v, err)
 }
 

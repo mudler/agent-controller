@@ -18,7 +18,7 @@ func TestValidationCurrent(t *testing.T) {
 	bound := func(env Env) *v1alpha1.AgentProfile {
 		p := &v1alpha1.AgentProfile{Spec: *testProfile()}
 		p.Spec.Validated = true
-		p.Status.ValidatedFor = BindingFor(env.Harnesses["nib-default"], env.Logins["gh-example"])
+		p.Status.ValidatedFor = BindingFor(env, env.Harnesses["nib-default"], env.Logins["gh-example"], &p.Spec)
 		return p
 	}
 	tests := []struct {

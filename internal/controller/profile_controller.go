@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -236,7 +237,8 @@ func (r *ProfileReconciler) profilesUsingLogin(ctx context.Context, obj client.O
 		}
 	}
 	return r.profiles(ctx, obj.GetNamespace(), func(p *v1alpha1.AgentProfile) bool {
-		return p.Spec.GitHub == obj.GetName() || usesLogin[p.Spec.Harness]
+		return p.Spec.GitHub == obj.GetName() || usesLogin[p.Spec.Harness] ||
+			slices.Contains(policy.AccessLogins(&p.Spec), obj.GetName())
 	})
 }
 

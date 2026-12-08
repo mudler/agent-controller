@@ -40,7 +40,7 @@ async function load() {
     body.replaceChildren();
     for (const l of logins) {
       const tr = document.createElement("tr");
-      tr.append(cell(l.name), cell(l.kind), cell((l.repos || []).join(", ")), cell(l.egressAll ? "yes" : "no"),
+      tr.append(cell(l.name), cell(l.kind), cell((l.destinations || l.repos || []).join(", ") + (l.allowSigning ? " (also signs)" : "")), cell(l.egressAll ? "yes" : "no"),
         cell(l.description), cell(l.rotatedAt), cell(l.rotatedBy));
       const td = document.createElement("td");
       const del = document.createElement("button");
@@ -69,6 +69,10 @@ async function remove(name) {
   }
 }
 
+function list(id) {
+  return $(id).value.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
 function readFileBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -83,8 +87,17 @@ async function save(event) {
   const kind = $("kind").value;
   const body = { kind, description: $("description").value };
   if (kind === "github-token") {
-    body.repos = $("repos").value.split(",").map((s) => s.trim()).filter(Boolean);
+    body.repos = list("repos");
+  }
+  if (kind === "github-token" || kind === "files") {
     body.egressAll = $("egressAll").checked;
+  }
+  if (kind === "ssh-key") {
+    body.destinations = list("destinations");
+    body.allowSigning = $("allowSigning").checked;
+    if ($("knownHosts").value.trim() !== "") {
+      body.knownHosts = $("knownHosts").value;
+    }
   }
   const file = $("file").files[0];
   if (file) {
@@ -96,6 +109,7 @@ async function save(event) {
     await api("PUT", "/v1/logins/" + encodeURIComponent($("name").value), body);
     $("value").value = "";
     $("file").value = "";
+    $("knownHosts").value = "";
     await load();
     setStatus("Saved " + $("name").value);
   } catch (err) {

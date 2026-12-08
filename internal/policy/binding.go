@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/mudler/agent-controller/api/v1alpha1"
 )
@@ -51,13 +53,89 @@ func HarnessApprovalHash(h *v1alpha1.HarnessProfileSpec) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// BindingFor returns the validation binding of a harness profile and a
-// GitHub login.
-func BindingFor(h *v1alpha1.HarnessProfile, github *v1alpha1.Login) *v1alpha1.ValidationBinding {
+// boundLogin is what the owner approves of one access Login. A rotation of
+// the value keeps all of it.
+type boundLogin struct {
+	Name         string             `json:"name"`
+	UID          types.UID          `json:"uid"`
+	Kind         v1alpha1.LoginKind `json:"kind"`
+	Destinations []string           `json:"destinations"`
+	AllowSigning bool               `json:"allowSigning"`
+	EgressAll    bool               `json:"egressAll"`
+}
+
+func boundLogins(env Env, names []string) []boundLogin {
+	out := make([]boundLogin, 0, len(names))
+	for _, name := range names {
+		b := boundLogin{Name: name}
+		if l, ok := env.Logins[name]; ok {
+			b.UID, b.Kind = l.UID, l.Spec.Kind
+			b.Destinations = slices.Sorted(slices.Values(l.Spec.Destinations))
+			b.AllowSigning, b.EgressAll = l.Spec.AllowSigning, l.Spec.EgressAll
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func digest(v any) string {
+	// The values are strings, booleans and slices, so this does not fail.
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// PrivilegedHash covers everything that decides what the SSH logins, git
+// identity and home files of a profile can do. It also covers the repository
+// and egress next to them, so that an edit past the API drops validation. A
+// profile without the three fields has no hash.
+func PrivilegedHash(env Env, p *v1alpha1.AgentProfileSpec) string {
+	if !usesAccess(p) {
+		return ""
+	}
+	return digest(struct {
+		Harness   string                 `json:"harness"`
+		GitHub    string                 `json:"github"`
+		Repos     []v1alpha1.RepoRef     `json:"repos"`
+		Egress    v1alpha1.ProfileEgress `json:"egress"`
+		SSH       []string               `json:"ssh"`
+		Git       *v1alpha1.GitIdentity  `json:"git"`
+		HomeFiles []v1alpha1.HomeFile    `json:"homeFiles"`
+		Logins    []boundLogin           `json:"logins"`
+	}{p.Harness, p.GitHub, p.Repos, p.Egress, p.SSH, p.Git, p.HomeFiles, boundLogins(env, AccessLogins(p))})
+}
+
+// ReviewDigest identifies what the owner saw when they reviewed a profile:
+// the whole spec, the harness settings and the logins.
+func ReviewDigest(env Env, h *v1alpha1.HarnessProfile, p *v1alpha1.AgentProfileSpec) string {
+	spec := p.DeepCopy()
+	spec.Validated = false
+	names := append(AccessLogins(p), p.GitHub, h.Spec.Login)
+	return digest(struct {
+		Spec    *v1alpha1.AgentProfileSpec `json:"spec"`
+		Harness string                     `json:"harness"`
+		Model   string                     `json:"model"`
+		Logins  []boundLogin               `json:"logins"`
+	}{spec, HarnessApprovalHash(&h.Spec), h.Spec.Model, boundLogins(env, names)})
+}
+
+// NeedsReview reports whether validating a profile requires the digest of a
+// review.
+func NeedsReview(p *v1alpha1.AgentProfileSpec) bool {
+	return usesAccess(p)
+}
+
+// BindingFor returns the validation binding of a profile, its harness profile
+// and its GitHub login.
+func BindingFor(env Env, h *v1alpha1.HarnessProfile, github *v1alpha1.Login, p *v1alpha1.AgentProfileSpec) *v1alpha1.ValidationBinding {
 	return &v1alpha1.ValidationBinding{
 		HarnessUID:     h.UID,
 		HarnessHash:    HarnessApprovalHash(&h.Spec),
 		GitHubLoginUID: github.UID,
+		PrivilegedHash: PrivilegedHash(env, p),
 	}
 }
 
@@ -76,5 +154,5 @@ func ValidationCurrent(env Env, p *v1alpha1.AgentProfile) bool {
 		return false
 	}
 	gh, ok := env.Logins[p.Spec.GitHub]
-	return ok && gh.UID == b.GitHubLoginUID
+	return ok && gh.UID == b.GitHubLoginUID && PrivilegedHash(env, &p.Spec) == b.PrivilegedHash
 }

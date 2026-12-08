@@ -48,12 +48,29 @@ spec:
               LoginSpec is the metadata of a credential. The value is in a Secret with
               the same name in the logins namespace.
             properties:
+              allowSigning:
+                description: |-
+                  AllowSigning lets profiles also use this ssh-key login to sign git
+                  commits. Without it, signing needs an ssh-signing-key login.
+                type: boolean
               description:
                 maxLength: 512
                 type: string
+              destinations:
+                description: |-
+                  Destinations lists the exact user@host:port destinations that an
+                  ssh-key login is for.
+                items:
+                  maxLength: 300
+                  pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,31}@[a-z0-9.-]+:[0-9]{1,5}$
+                  type: string
+                maxItems: 16
+                type: array
+                x-kubernetes-list-type: set
               egressAll:
-                description: EgressAll allows profiles with egress mode "all" to use
-                  this token.
+                description: |-
+                  EgressAll allows profiles with egress mode "all" to use this
+                  github-token or files login.
                 type: boolean
               kind:
                 description: LoginKind is the kind of credential a Login holds.
@@ -62,6 +79,9 @@ spec:
                 - model-api-key
                 - claude-credentials
                 - claude-setup-token
+                - ssh-key
+                - ssh-signing-key
+                - files
                 type: string
               repos:
                 description: |-
@@ -75,9 +95,18 @@ spec:
             - kind
             type: object
             x-kubernetes-validations:
-            - message: repos and egressAll apply only to github-token logins
-              rule: self.kind == 'github-token' || ((!has(self.repos) || size(self.repos)
-                == 0) && (!has(self.egressAll) || !self.egressAll))
+            - message: repos applies only to github-token logins
+              rule: self.kind == 'github-token' || !has(self.repos) || size(self.repos)
+                == 0
+            - message: egressAll applies only to github-token and files logins
+              rule: self.kind == 'github-token' || self.kind == 'files' || !has(self.egressAll)
+                || !self.egressAll
+            - message: destinations is required for ssh-key logins and applies only
+                to them
+              rule: 'self.kind == ''ssh-key'' ? (has(self.destinations) && size(self.destinations)
+                > 0) : (!has(self.destinations) || size(self.destinations) == 0)'
+            - message: allowSigning applies only to ssh-key logins
+              rule: self.kind == 'ssh-key' || !has(self.allowSigning) || !self.allowSigning
           status:
             description: LoginStatus records the last rotation.
             properties:

@@ -88,8 +88,11 @@ type LoginView struct {
 	Repos       []string           `json:"repos"`
 	EgressAll   bool               `json:"egressAll"`
 	Description string             `json:"description"`
-	RotatedAt   *metav1.Time       `json:"rotatedAt"`
-	RotatedBy   string             `json:"rotatedBy"`
+	// Destinations and AllowSigning apply to ssh-key logins.
+	Destinations []string     `json:"destinations,omitempty"`
+	AllowSigning bool         `json:"allowSigning,omitempty"`
+	RotatedAt    *metav1.Time `json:"rotatedAt"`
+	RotatedBy    string       `json:"rotatedBy"`
 }
 
 // LoginInput is the body of PUT /v1/logins/{name}.
@@ -100,6 +103,11 @@ type LoginInput struct {
 	Description string             `json:"description,omitempty"`
 	Value       *string            `json:"value,omitempty"`
 	ValueBase64 *string            `json:"valueBase64,omitempty"`
+	// Destinations, AllowSigning and KnownHosts apply to ssh-key logins.
+	// KnownHosts goes into the Secret together with the value.
+	Destinations []string `json:"destinations,omitempty"`
+	AllowSigning bool     `json:"allowSigning,omitempty"`
+	KnownHosts   *string  `json:"knownHosts,omitempty"`
 }
 
 // RunInput is the body of POST /v1/runs.
@@ -257,10 +265,14 @@ func (s *Store) SuspendProfile(ctx context.Context, id *Identity, name string, s
 // records which harness profile (UID and generation) and GitHub login (UID)
 // the owner validated, so a later replacement of either one does not keep
 // the validation.
-func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name string) (*ProfileView, error) {
+// A profile with SSH logins, a git identity or home files also needs the
+// digest of the review the owner read, so that a change made in between is
+// not approved unseen.
+func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name, digest string) (*ProfileView, error) {
 	if err := Require(id, ScopeProfilesValidate); err != nil {
 		return nil, err
 	}
+	var approved string
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		p := &v1alpha1.AgentProfile{}
 		if err := s.C.Get(ctx, s.key(name), p); err != nil {
@@ -280,16 +292,78 @@ func (s *Store) ValidateProfile(ctx context.Context, id *Identity, name string) 
 			}
 			return fmt.Errorf("getting github login: %w", err)
 		}
-		p.Status.ValidatedFor = policy.BindingFor(h, gh)
+		env, err := s.env(ctx)
+		if err != nil {
+			return err
+		}
+		// The review, the check and the binding use the same objects.
+		env.Harnesses[h.Name], env.Logins[gh.Name] = h, gh
+		if policy.NeedsReview(&p.Spec) || digest != "" {
+			if digest == "" {
+				return newAPIError(http.StatusUnprocessableEntity, "digest",
+					"read GET /v1/profiles/{name}/review, then send its digest")
+			}
+			if digest != policy.ReviewDigest(env, h, &p.Spec) {
+				return newAPIError(http.StatusConflict, "digest", "the profile or its logins changed since the review; review again")
+			}
+		}
+		p.Status.ValidatedFor = policy.BindingFor(env, h, gh, &p.Spec)
+		approved = p.Status.ValidatedFor.PrivilegedHash
 		return s.C.Status().Update(ctx, p)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.changeProfile(ctx, id, name, func(p *v1alpha1.AgentProfile) error {
+		env, err := s.env(ctx)
+		if err != nil {
+			return err
+		}
+		if policy.PrivilegedHash(env, &p.Spec) != approved {
+			return newAPIError(http.StatusConflict, "digest", "the profile changed during the approval; review again")
+		}
 		p.Spec.Validated = true
 		return nil
 	})
+}
+
+// ReviewView is what the owner reads before an approval: the full profile,
+// with the content of its inline files, and the logins it uses. It holds no
+// login value.
+type ReviewView struct {
+	Name    string                      `json:"name"`
+	Digest  string                      `json:"digest"`
+	Spec    v1alpha1.AgentProfileSpec   `json:"spec"`
+	Harness v1alpha1.HarnessProfileSpec `json:"harness"`
+	Logins  []LoginView                 `json:"logins"`
+}
+
+// ReviewProfile returns the review of a profile.
+func (s *Store) ReviewProfile(ctx context.Context, id *Identity, name string) (*ReviewView, error) {
+	if err := Require(id, ScopeRunsRead); err != nil {
+		return nil, err
+	}
+	p := &v1alpha1.AgentProfile{}
+	if err := s.C.Get(ctx, s.key(name), p); err != nil {
+		return nil, fmt.Errorf("getting profile: %w", err)
+	}
+	env, err := s.env(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h, ok := env.Harnesses[p.Spec.Harness]
+	if !ok {
+		return nil, newAPIError(http.StatusUnprocessableEntity, "harness", "harness profile not found")
+	}
+	names := append(policy.AccessLogins(&p.Spec), p.Spec.GitHub, h.Spec.Login)
+	slices.Sort(names)
+	logins := []LoginView{}
+	for _, n := range slices.Compact(names) {
+		if l, ok := env.Logins[n]; ok {
+			logins = append(logins, loginView(l))
+		}
+	}
+	return &ReviewView{Name: p.Name, Digest: policy.ReviewDigest(env, h, &p.Spec), Spec: p.Spec, Harness: h.Spec, Logins: logins}, nil
 }
 
 // changeProfile applies mutate, checks the policy, records the previous
@@ -466,13 +540,25 @@ func (s *Store) UpdateHarness(ctx context.Context, id *Identity, name string, sp
 }
 
 func (s *Store) resetProfilesUsing(ctx context.Context, id *Identity, harness string) error {
+	return s.resetProfiles(ctx, id, func(p *v1alpha1.AgentProfileSpec) bool { return p.Harness == harness })
+}
+
+// resetProfilesUsingLogin resets the profiles that use a login as an SSH
+// login, a signing key or a home file.
+func (s *Store) resetProfilesUsingLogin(ctx context.Context, id *Identity, login string) error {
+	return s.resetProfiles(ctx, id, func(p *v1alpha1.AgentProfileSpec) bool {
+		return slices.Contains(policy.AccessLogins(p), login)
+	})
+}
+
+func (s *Store) resetProfiles(ctx context.Context, id *Identity, uses func(*v1alpha1.AgentProfileSpec) bool) error {
 	list := &v1alpha1.AgentProfileList{}
 	if err := s.C.List(ctx, list, client.InNamespace(s.Namespace)); err != nil {
 		return fmt.Errorf("listing profiles: %w", err)
 	}
 	var errs []error
 	for _, p := range list.Items {
-		if p.Spec.Harness != harness || !p.Spec.Validated {
+		if !uses(&p.Spec) || !p.Spec.Validated {
 			continue
 		}
 		err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -526,6 +612,9 @@ func loginView(l *v1alpha1.Login) LoginView {
 		Description: l.Spec.Description,
 		RotatedAt:   l.Status.RotatedAt,
 		RotatedBy:   l.Status.RotatedBy,
+
+		Destinations: l.Spec.Destinations,
+		AllowSigning: l.Spec.AllowSigning,
 	}
 }
 
@@ -566,15 +655,20 @@ func (in *LoginInput) value() ([]byte, bool, error) {
 
 func (in *LoginInput) validate() error {
 	var errs policy.Errors
-	switch in.Kind {
-	case v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials, v1alpha1.LoginClaudeSetupToken:
-	default:
-		errs = append(errs, policy.FieldError{Field: "kind", Reason: "unknown login kind",
-			Allowed: []string{string(v1alpha1.LoginGitHubToken), string(v1alpha1.LoginModelAPIKey), string(v1alpha1.LoginClaudeCredentials), string(v1alpha1.LoginClaudeSetupToken)}})
+	if !slices.Contains(loginKinds, in.Kind) {
+		allowed := make([]string, 0, len(loginKinds))
+		for _, k := range loginKinds {
+			allowed = append(allowed, string(k))
+		}
+		errs = append(errs, policy.FieldError{Field: "kind", Reason: "unknown login kind", Allowed: allowed})
 	}
-	if in.Kind != v1alpha1.LoginGitHubToken && (len(in.Repos) > 0 || in.EgressAll) {
-		errs = append(errs, policy.FieldError{Field: "repos", Reason: "repos and egressAll apply only to github-token logins"})
+	if in.Kind != v1alpha1.LoginGitHubToken && len(in.Repos) > 0 {
+		errs = append(errs, policy.FieldError{Field: "repos", Reason: "repos applies only to github-token logins"})
 	}
+	if in.Kind != v1alpha1.LoginGitHubToken && in.Kind != v1alpha1.LoginFiles && in.EgressAll {
+		errs = append(errs, policy.FieldError{Field: "egressAll", Reason: "egressAll applies only to github-token and files logins"})
+	}
+	errs = append(errs, in.validateSSH()...)
 	for i, r := range in.Repos {
 		if !loginRepoPattern.MatchString(r) {
 			errs = append(errs, policy.FieldError{Field: fmt.Sprintf("repos[%d]", i), Reason: "must be owner/name or owner/*"})
@@ -584,6 +678,11 @@ func (in *LoginInput) validate() error {
 		errs = append(errs, policy.FieldError{Field: "description", Reason: "must have at most 512 characters"})
 	}
 	return errs.Err()
+}
+
+var loginKinds = []v1alpha1.LoginKind{
+	v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials,
+	v1alpha1.LoginClaudeSetupToken, v1alpha1.LoginSSHKey, v1alpha1.LoginSSHSigningKey, v1alpha1.LoginFiles,
 }
 
 // setupToken trims the space around a "claude setup-token" token, which a
@@ -621,6 +720,25 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 			return nil, err
 		}
 	}
+	if hasValue && (in.Kind == v1alpha1.LoginSSHKey || in.Kind == v1alpha1.LoginSSHSigningKey) {
+		if value, err = privateKey(value); err != nil {
+			return nil, err
+		}
+	}
+	var knownHosts []byte
+	if in.Kind == v1alpha1.LoginSSHKey {
+		// The two values go into one Secret, which is replaced as a whole.
+		switch {
+		case hasValue && in.KnownHosts == nil:
+			return nil, newAPIError(http.StatusUnprocessableEntity, "knownHosts", "send the pinned host keys with the private key")
+		case !hasValue && in.KnownHosts != nil:
+			return nil, newAPIError(http.StatusUnprocessableEntity, "value", "send the private key with the pinned host keys")
+		case hasValue:
+			if knownHosts, err = pinnedHosts(*in.KnownHosts, in.Destinations); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if hasValue && (len(value) == 0 || len(value) > maxLoginValue) {
 		return nil, newAPIError(http.StatusUnprocessableEntity, "value", fmt.Sprintf("must have 1 to %d bytes", maxLoginValue))
 	}
@@ -635,13 +753,30 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 		return nil, newAPIError(http.StatusUnprocessableEntity, "value", "a value is required for a new login or a kind change")
 	}
 
-	if hasValue {
-		if err := s.writeSecret(ctx, name, in.Kind, value); err != nil {
+	spec := v1alpha1.LoginSpec{Kind: in.Kind, Repos: in.Repos, EgressAll: in.EgressAll, Description: in.Description,
+		Destinations: in.Destinations, AllowSigning: in.AllowSigning}
+	if !hasValue && in.Kind == v1alpha1.LoginSSHKey && !sameSet(login.Spec.Destinations, in.Destinations) {
+		return nil, newAPIError(http.StatusUnprocessableEntity, "value", "new destinations need the private key and the pinned host keys again")
+	}
+	// Reset before the change, so no profile is validated against it even
+	// for a moment. A rotation of the value changes none of this.
+	if !exists || login.Spec.Kind != spec.Kind || login.Spec.EgressAll != spec.EgressAll && spec.Kind == v1alpha1.LoginFiles ||
+		login.Spec.AllowSigning != spec.AllowSigning || !sameSet(login.Spec.Destinations, spec.Destinations) {
+		if err := s.resetProfilesUsingLogin(ctx, id, name); err != nil {
 			return nil, err
 		}
 	}
 
-	spec := v1alpha1.LoginSpec{Kind: in.Kind, Repos: in.Repos, EgressAll: in.EgressAll, Description: in.Description}
+	if hasValue {
+		data := map[string][]byte{in.Kind.SecretKey(): value}
+		if in.Kind == v1alpha1.LoginSSHKey {
+			data[v1alpha1.KnownHostsKey] = knownHosts
+		}
+		if err := s.writeSecret(ctx, name, data); err != nil {
+			return nil, err
+		}
+	}
+
 	if exists {
 		login.Spec = spec
 		if err := s.C.Update(ctx, login); err != nil {
@@ -666,7 +801,7 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 
 // writeSecret replaces the login Secret without reading it: an update with
 // no resourceVersion, then a create when it does not exist.
-func (s *Store) writeSecret(ctx context.Context, name string, kind v1alpha1.LoginKind, value []byte) error {
+func (s *Store) writeSecret(ctx context.Context, name string, data map[string][]byte) error {
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
@@ -674,7 +809,7 @@ func (s *Store) writeSecret(ctx context.Context, name string, kind v1alpha1.Logi
 			Labels:    map[string]string{"agents.mudler.dev/login": name},
 		},
 		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{kind.SecretKey(): value},
+		Data: data,
 	}
 	err := s.C.Update(ctx, secret)
 	if apierrors.IsNotFound(err) {
@@ -690,6 +825,9 @@ func (s *Store) writeSecret(ctx context.Context, name string, kind v1alpha1.Logi
 // DeleteLogin deletes a Login and its Secret.
 func (s *Store) DeleteLogin(ctx context.Context, id *Identity, name string) error {
 	if err := Require(id, ScopeLoginsWrite); err != nil {
+		return err
+	}
+	if err := s.resetProfilesUsingLogin(ctx, id, name); err != nil {
 		return err
 	}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.LoginsNamespace}}

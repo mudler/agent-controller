@@ -129,6 +129,21 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
+              ssh:
+                description: |-
+                  SSH allows runs to reach machines over SSH. Without it, no profile
+                  can use an ssh-key login.
+                properties:
+                  destinations:
+                    description: |-
+                      Destinations lists the exact user@host:port destinations that
+                      ssh-key logins of a profile may declare.
+                    items:
+                      pattern: ^[A-Za-z_][A-Za-z0-9_.-]{0,31}@[a-z0-9.-]+:[0-9]{1,5}$
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
             required:
             - egress
             - harnesses

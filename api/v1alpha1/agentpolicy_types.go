@@ -34,6 +34,20 @@ type AgentPolicySpec struct {
 	// +optional
 	// +kubebuilder:default=false
 	AllowInsecureEndpoints bool `json:"allowInsecureEndpoints"`
+	// SSH allows runs to reach machines over SSH. Without it, no profile
+	// can use an ssh-key login.
+	// +optional
+	SSH *PolicySSH `json:"ssh,omitempty"`
+}
+
+// PolicySSH is the ceiling for SSH destinations.
+type PolicySSH struct {
+	// Destinations lists the exact user@host:port destinations that
+	// ssh-key logins of a profile may declare.
+	// +kubebuilder:validation:items:Pattern=`^[A-Za-z_][A-Za-z0-9_.-]{0,31}@[a-z0-9.-]+:[0-9]{1,5}$`
+	// +listType=set
+	// +optional
+	Destinations []string `json:"destinations,omitempty"`
 }
 
 // PolicyEgress is the egress ceiling.
