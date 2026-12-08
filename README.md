@@ -73,6 +73,13 @@ Credentials are `Login` objects. Many profiles and parallel runs can share
 one Login. Create and rotate them with the Logins page, the REST API or
 kubectl. See [docs/logins.md](docs/logins.md).
 
+## SSH, git identity and home files
+
+A profile can reach named machines over SSH, commit with its own identity and
+signing key, and get files in its home. The owner approves each such profile,
+and SSH is off until the policy allows the destinations. Code that the worker
+runs can use whatever you give it. See [docs/access.md](docs/access.md).
+
 ## Plugin for agents
 
 [`plugins/agent-controller`](plugins/agent-controller/README.md) is a plugin in

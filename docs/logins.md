@@ -17,6 +17,9 @@ Only the owner writes Logins. Agent tokens never get the `logins:write` scope.
 | `model-api-key` | `api-key` | `HarnessProfile.spec.login` | The API key of a model endpoint. |
 | `claude-credentials` | `credentials.json` | `HarnessProfile.spec.login` (harness `claude-code`) | The Claude Code login file, for example a Claude subscription. |
 | `claude-setup-token` | `token` | `HarnessProfile.spec.login` (harness `claude-code`) | The long-lived token that `claude setup-token` prints. See [Claude setup token](#claude-setup-token). |
+| `ssh-key` | `key`, `known_hosts` | `AgentProfile.spec.ssh` | A private key and the pinned host keys, for the `destinations` of the Login. See [access.md](access.md#ssh). |
+| `ssh-signing-key` | `key` | `AgentProfile.spec.git.signingKey` | A private key that signs commits. See [access.md](access.md#git-identity-and-signing). |
+| `files` | `content` | `AgentProfile.spec.homeFiles` | The secret content of one file. See [access.md](access.md#home-files). |
 
 ## Sharing one Login
 
@@ -112,6 +115,8 @@ An `AgentProfile` is approved against the UID of its GitHub Login. A
 `HarnessProfile` is approved against its Login name.
 
 - A rotation, with the API or with kubectl, keeps the approval.
+- A change to the destinations or `allowSigning` of an `ssh-key` Login resets
+  the approval of the profiles that use it.
 - Deleting and re-creating the `Login` object gives it a new UID. The owner
   must approve the profiles that use it again.
 - Pointing a `HarnessProfile` at another Login resets its approval.

@@ -62,17 +62,45 @@ values. Correct that field only.
 **A new profile does not run until the owner approves it.** Approval is lost,
 and needed again, after:
 
-- a change of a profile's repository, branch, GitHub login, egress or harness
-  profile;
+- a change of a profile's repository, branch, GitHub login, egress, harness
+  profile, SSH logins, git identity or home files;
 - a change of a harness profile's harness, version, endpoint, login or config.
   This affects every profile that uses it.
 
 After such a change, tell the user the profile name, what you created or
 changed, and that the owner must approve it (`POST
-/v1/profiles/<name>/validate` with the owner token). Then stop and wait. Do not
+/v1/profiles/<name>/validate` with the owner token; a profile with SSH, git or
+home files needs the digest from `GET /v1/profiles/<name>/review`). Then stop
+and wait. Do not
 call `start_run` in a loop, do not make a second profile to get around the
 approval, and do not ask for the owner token. When the user says it is done,
 check `validated` with `list_profiles`.
+
+### Optional access: SSH, git identity, home files
+
+Add these only when the work needs them and the user wants it. Each one gives
+the worker, and any code it runs, more power.
+
+```json
+{
+  "ssh": ["<name of an ssh-key login>"],
+  "git": {"name": "<author name>", "email": "<author email>", "signingKey": "<signing login, optional>"},
+  "homeFiles": [
+    {"path": ".config/mytool/config.toml", "mode": "0644", "content": "<non-secret text>"},
+    {"path": ".config/mytool/token", "login": "<name of a files login>"}
+  ]
+}
+```
+
+- `ssh`: `list_logins` shows the destinations of each `ssh-key` login. The
+  policy must list them, and the egress mode must be `allowlist`. Prefer
+  `"memory": "disabled"`. The harness must allow a shell tool.
+- `git`: use only values that the user gave you. Do not invent an identity,
+  and do not tell the agent to add commit trailers for the user.
+- `homeFiles`: paths are relative to the home. SSH, git, GitHub and harness
+  settings are managed and refused. `content` is stored and shown as text, so
+  it must hold no secret; a secret needs a `files` login that the owner makes.
+  A file adds no network access: list the host in `egress.extraHosts`.
 
 ## 3. Start a run
 
@@ -96,6 +124,25 @@ the user or your own later turns can find it, and tell the user.
 If `start_run` fails with no clear answer, such as a timeout, the run may
 exist. Call `list_runs` with the profile and look for your task before you try
 again.
+
+### Work on a remote machine
+
+When the profile has SSH access, name the destination (`user@host`) in the
+task; the agent in the sandbox connects with plain `ssh`.
+
+A session ends at its time budget, and a run that waits wastes it. For a long
+job on a machine, tell the agent to:
+
+1. start the job **on the machine** so that it survives the session, for
+   example `nohup sh -c '<job> > log 2>&1; echo $? > status' >/dev/null 2>&1 </dev/null &`
+   in a new job directory, or submit it to a job system;
+2. print how to check it: the machine, the job directory or job ID, and the
+   command;
+3. end the session. Do not poll or sleep until the job ends.
+
+Record those details. To check later, start a new run whose task gives them
+and asks for the status and the end of the log. Never tell the agent to turn
+off host key checking or to use another key if a connection fails: report it.
 
 ## 4. Follow a run without blocking
 
