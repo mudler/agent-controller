@@ -108,8 +108,15 @@ spec:
             - message: allowSigning applies only to ssh-key logins
               rule: self.kind == 'ssh-key' || !has(self.allowSigning) || !self.allowSigning
           status:
-            description: LoginStatus records the last rotation.
+            description: LoginStatus records the last rotation and what is known of
+              the value.
             properties:
+              expiresAt:
+                description: |-
+                  ExpiresAt is when the value stops working, if known: read from a
+                  Claude login file at upload, or given by the owner.
+                format: date-time
+                type: string
               rotatedAt:
                 format: date-time
                 type: string

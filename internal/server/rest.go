@@ -20,7 +20,9 @@ const maxBodyBytes = 1 << 20
 func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	api := &restAPI{s: s, logs: logs}
 	v1 := http.NewServeMux()
+	v1.HandleFunc("GET /v1/whoami", api.whoami)
 	v1.HandleFunc("GET /v1/policy", api.getPolicy)
+	v1.HandleFunc("GET /v1/harness-versions", api.harnessVersions)
 	v1.HandleFunc("GET /v1/profiles", api.listProfiles)
 	v1.HandleFunc("POST /v1/profiles", api.createProfile)
 	v1.HandleFunc("GET /v1/profiles/{name}", api.getProfile)
@@ -35,6 +37,7 @@ func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	v1.HandleFunc("PUT /v1/harnesses/{name}", api.updateHarness)
 	v1.HandleFunc("DELETE /v1/harnesses/{name}", api.deleteHarness)
 	v1.HandleFunc("GET /v1/logins", api.listLogins)
+	v1.HandleFunc("POST /v1/logins/check", api.checkGitHub)
 	v1.HandleFunc("PUT /v1/logins/{name}", api.putLogin)
 	v1.HandleFunc("DELETE /v1/logins/{name}", api.deleteLogin)
 	v1.HandleFunc("GET /v1/runs", api.listRuns)
@@ -130,6 +133,21 @@ func (a *restAPI) createProfile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
+	dry, err := dryRun(r)
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
+	if dry {
+		var draft DryRunInput
+		if err := decode(r, &draft, true); err != nil {
+			WriteError(w, err)
+			return
+		}
+		v, err := a.s.DryRunProfile(r.Context(), identity(r), draft)
+		a.respond(w, http.StatusOK, v, err)
+		return
+	}
 	var body profileBody
 	if err := decode(r, &body, true); err != nil {
 		WriteError(w, err)
@@ -209,9 +227,19 @@ func (a *restAPI) createHarness(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
+	dry, err := dryRun(r)
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
 	var body harnessBody
 	if err := decode(r, &body, true); err != nil {
 		WriteError(w, err)
+		return
+	}
+	if dry {
+		v, err := a.s.DryRunHarness(r.Context(), identity(r), body.Name, body.Spec)
+		a.respond(w, http.StatusOK, v, err)
 		return
 	}
 	v, err := a.s.CreateHarness(r.Context(), identity(r), body.Name, body.Spec)

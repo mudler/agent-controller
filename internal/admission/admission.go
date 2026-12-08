@@ -46,6 +46,8 @@ type Decision struct {
 	Admit []string
 	// Reject maps a run to the reason it cannot run.
 	Reject map[string]string
+	// RejectCode maps a rejected run to its reason code.
+	RejectCode map[string]string
 	// QueuePosition is 1-based among runs still queued, 0 for admitted runs.
 	QueuePosition map[string]int32
 }
@@ -64,7 +66,7 @@ func queued(p v1alpha1.Phase) bool {
 // memory lock. A waiting memory run blocks only later memory runs of the
 // same profile.
 func Decide(s Snapshot) Decision {
-	d := Decision{Admit: []string{}, Reject: map[string]string{}, QueuePosition: map[string]int32{}}
+	d := Decision{Admit: []string{}, Reject: map[string]string{}, RejectCode: map[string]string{}, QueuePosition: map[string]int32{}}
 
 	var global int32
 	perProfile := map[string]int32{}
@@ -94,8 +96,9 @@ func Decide(s Snapshot) Decision {
 	var position int32
 	for _, r := range waiting {
 		prof, ok := s.Profiles[r.Profile]
-		if reason := rejectReason(r.Profile, prof, ok); reason != "" {
+		if code, reason := rejectReason(r.Profile, prof, ok); reason != "" {
 			d.Reject[r.Name] = reason
+			d.RejectCode[r.Name] = code
 			continue
 		}
 		canStart := global < s.GlobalSlots &&
@@ -118,19 +121,19 @@ func Decide(s Snapshot) Decision {
 	return d
 }
 
-func rejectReason(name string, p ProfileState, ok bool) string {
+func rejectReason(name string, p ProfileState, ok bool) (code, message string) {
 	switch {
 	case !ok || !p.Exists:
-		return "profile " + name + " not found"
+		return v1alpha1.ReasonProfileNotFound, "profile " + name + " not found"
 	case !p.Valid:
 		if p.Reason != "" {
-			return "profile " + name + " is invalid: " + p.Reason
+			return v1alpha1.ReasonPolicyRefused, "profile " + name + " is invalid: " + p.Reason
 		}
-		return "profile " + name + " is invalid"
+		return v1alpha1.ReasonPolicyRefused, "profile " + name + " is invalid"
 	case !p.Validated:
-		return "profile " + name + " is not validated by the owner"
+		return v1alpha1.ReasonNotApproved, "profile " + name + " is not validated by the owner"
 	default:
-		return ""
+		return "", ""
 	}
 }
 

@@ -101,6 +101,19 @@ spec:
                 type: integer
               jobName:
                 type: string
+              logins:
+                description: RunLogins names the Logins that a run was started with.
+                properties:
+                  access:
+                    description: Access lists the SSH, signing and file Logins.
+                    items:
+                      type: string
+                    type: array
+                  github:
+                    type: string
+                  model:
+                    type: string
+                type: object
               message:
                 type: string
               phase:
@@ -124,6 +137,11 @@ spec:
                 description: QueuePosition is 1-based among queued runs, 0 otherwise.
                 format: int32
                 type: integer
+              reason:
+                description: Reason is a stable code for why the run ended without
+                  success.
+                maxLength: 64
+                type: string
               startTime:
                 format: date-time
                 type: string

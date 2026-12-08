@@ -39,6 +39,9 @@ type ReviewView struct {
 	// Problems are the reasons the profile does not fit the policy.
 	Problems      policy.Errors `json:"problems,omitempty"`
 	LastChangedBy string        `json:"lastChangedBy,omitempty"`
+	LastChangedAt string        `json:"lastChangedAt,omitempty"`
+	// ContentDigest equals the one of a dry run with the same settings.
+	ContentDigest string `json:"contentDigest"`
 	// LastApproval and Changes compare with the last approval that this
 	// server recorded.
 	LastApproval *ApprovalInfo `json:"lastApproval,omitempty"`
@@ -113,6 +116,8 @@ func (s *Store) ReviewProfile(ctx context.Context, id *Identity, name string) (*
 		Hosts:         policy.RunHosts(&p.Spec, &h.Spec),
 		Problems:      policy.ValidateProfile(env, &p.Spec),
 		LastChangedBy: p.Annotations[controller.AnnotationLastChangedBy],
+		LastChangedAt: p.Annotations[controller.AnnotationLastChangedAt],
+		ContentDigest: policy.ContentDigest(env, h, &p.Spec),
 	}
 	last, err := s.readApproval(ctx, name)
 	if err != nil {

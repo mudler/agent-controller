@@ -78,6 +78,7 @@ func (r *RunReconciler) track(ctx context.Context, run *v1alpha1.AgentRun) (ctrl
 			return ctrl.Result{}, err
 		}
 		r.complete(status, v1alpha1.PhaseCancelled, "cancelled", nil)
+		status.Reason = v1alpha1.ReasonCancelled
 		return r.writeStatus(ctx, run, status, ctrl.Result{RequeueAfter: time.Millisecond})
 	}
 
@@ -90,6 +91,7 @@ func (r *RunReconciler) track(ctx context.Context, run *v1alpha1.AgentRun) (ctrl
 			return ctrl.Result{RequeueAfter: cleanupRetry}, nil
 		}
 		r.complete(status, v1alpha1.PhaseFailed, "launcher Job not found", nil)
+		status.Reason = v1alpha1.ReasonLauncherLost
 		return r.writeStatus(ctx, run, status, ctrl.Result{RequeueAfter: time.Millisecond})
 	}
 	status.JobName = job.Name
@@ -116,6 +118,7 @@ func (r *RunReconciler) track(ctx context.Context, run *v1alpha1.AgentRun) (ctrl
 		}
 		phase, msg, exit, _ := FinalPhase(job, term, status.Steps)
 		r.complete(status, phase, msg, exit)
+		status.Reason = FinalReason(job, term, status.Steps)
 		return r.writeStatus(ctx, run, status, ctrl.Result{RequeueAfter: time.Millisecond})
 	case pod != nil && run.Status.Phase == v1alpha1.PhaseStarting:
 		// Before the harness starts, the log holds only launcher lines.

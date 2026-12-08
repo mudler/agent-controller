@@ -85,8 +85,12 @@ type LoginSpec struct {
 	Description string `json:"description,omitempty"`
 }
 
-// LoginStatus records the last rotation.
+// LoginStatus records the last rotation and what is known of the value.
 type LoginStatus struct {
+	// ExpiresAt is when the value stops working, if known: read from a
+	// Claude login file at upload, or given by the owner.
+	// +optional
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 	// +optional
 	RotatedAt *metav1.Time `json:"rotatedAt,omitempty"`
 	// +optional

@@ -53,6 +53,8 @@ type Store struct {
 	// CreateRunWait overrides how long CreateRun waits for a phase.
 	CreateRunWait time.Duration
 	now           func() time.Time
+	// githubAPI replaces the GitHub API address in tests. No flag sets it.
+	githubAPI string
 }
 
 func (s *Store) clock() time.Time {
@@ -70,6 +72,10 @@ type ProfileView struct {
 	// Approved reports whether runs can use the profile as it is now. It is
 	// set when profiles are read.
 	Approved *bool `json:"approved,omitempty"`
+	// Problems are the reasons the profile does not fit the policy and the
+	// logins. They are set when profiles are read.
+	Problems      policy.Errors `json:"problems,omitempty"`
+	LastChangedAt string        `json:"lastChangedAt,omitempty"`
 }
 
 // HarnessView is the API shape of a HarnessProfile.
@@ -81,9 +87,10 @@ type HarnessView struct {
 
 // RunView is the API shape of an AgentRun.
 type RunView struct {
-	Name   string                  `json:"name"`
-	Spec   v1alpha1.AgentRunSpec   `json:"spec"`
-	Status v1alpha1.AgentRunStatus `json:"status"`
+	Name      string                  `json:"name"`
+	CreatedAt *metav1.Time            `json:"createdAt,omitempty"`
+	Spec      v1alpha1.AgentRunSpec   `json:"spec"`
+	Status    v1alpha1.AgentRunStatus `json:"status"`
 }
 
 // LoginView is the API shape of a Login. It never holds a value.
@@ -98,6 +105,11 @@ type LoginView struct {
 	AllowSigning bool         `json:"allowSigning,omitempty"`
 	RotatedAt    *metav1.Time `json:"rotatedAt"`
 	RotatedBy    string       `json:"rotatedBy"`
+	ExpiresAt    *metav1.Time `json:"expiresAt,omitempty"`
+	// LastUsedAt and LastFailure come from the runs that got the current
+	// value. Only the list of logins sets them.
+	LastUsedAt  *metav1.Time  `json:"lastUsedAt,omitempty"`
+	LastFailure *LoginFailure `json:"lastFailure,omitempty"`
 }
 
 // LoginInput is the body of PUT /v1/logins/{name}.
@@ -113,6 +125,9 @@ type LoginInput struct {
 	Destinations []string `json:"destinations,omitempty"`
 	AllowSigning bool     `json:"allowSigning,omitempty"`
 	KnownHosts   *string  `json:"knownHosts,omitempty"`
+	// ExpiresAt is when the value stops working, as RFC 3339. An empty
+	// string clears it. A Claude login file carries its own.
+	ExpiresAt *string `json:"expiresAt,omitempty"`
 }
 
 // RunInput is the body of POST /v1/runs.
@@ -169,7 +184,26 @@ func (s *Store) GetPolicy(ctx context.Context, id *Identity) (*v1alpha1.AgentPol
 }
 
 func profileView(p *v1alpha1.AgentProfile) *ProfileView {
-	return &ProfileView{Name: p.Name, Spec: p.Spec, Status: p.Status}
+	return &ProfileView{Name: p.Name, Spec: p.Spec, Status: p.Status,
+		LastChangedAt: p.Annotations[controller.AnnotationLastChangedAt]}
+}
+
+// checked adds what a reader of a profile needs to know about it now.
+func checked(env policy.Env, p *v1alpha1.AgentProfile) *ProfileView {
+	v := profileView(p)
+	approved := policy.ValidationCurrent(env, p)
+	v.Approved = &approved
+	v.Problems = policy.ValidateProfile(env, &p.Spec)
+	return v
+}
+
+// changedBy records which token changed a profile, and when.
+func (s *Store) changedBy(p *v1alpha1.AgentProfile, id *Identity) {
+	if p.Annotations == nil {
+		p.Annotations = map[string]string{}
+	}
+	p.Annotations[controller.AnnotationLastChangedBy] = id.Name
+	p.Annotations[controller.AnnotationLastChangedAt] = s.clock().UTC().Format(time.RFC3339)
 }
 
 // ListProfiles returns all profiles, sorted by name.
@@ -187,10 +221,7 @@ func (s *Store) ListProfiles(ctx context.Context, id *Identity) ([]ProfileView, 
 	}
 	out := make([]ProfileView, 0, len(list.Items))
 	for i := range list.Items {
-		v := profileView(&list.Items[i])
-		approved := policy.ValidationCurrent(env, &list.Items[i])
-		v.Approved = &approved
-		out = append(out, *v)
+		out = append(out, *checked(env, &list.Items[i]))
 	}
 	slices.SortFunc(out, func(a, b ProfileView) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
@@ -209,10 +240,7 @@ func (s *Store) GetProfile(ctx context.Context, id *Identity, name string) (*Pro
 	if err != nil {
 		return nil, err
 	}
-	v := profileView(p)
-	approved := policy.ValidationCurrent(env, p)
-	v.Approved = &approved
-	return v, nil
+	return checked(env, p), nil
 }
 
 var errValidatedByOwner = newAPIError(http.StatusForbidden, "validated", "only POST /v1/profiles/{name}/validate sets validated")
@@ -236,13 +264,10 @@ func (s *Store) CreateProfile(ctx context.Context, id *Identity, name string, sp
 		return nil, errs
 	}
 	p := &v1alpha1.AgentProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        name,
-			Namespace:   s.Namespace,
-			Annotations: map[string]string{controller.AnnotationLastChangedBy: id.Name},
-		},
-		Spec: spec,
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace},
+		Spec:       spec,
 	}
+	s.changedBy(p, id)
 	if err := s.C.Create(ctx, p); err != nil {
 		return nil, fmt.Errorf("creating profile: %w", err)
 	}
@@ -385,10 +410,7 @@ func (s *Store) changeProfile(ctx context.Context, id *Identity, name string, mu
 		if err := appendHistory(ctx, s.C, s.HistoryNamespace, previous, previous.Annotations[controller.AnnotationLastChangedBy]); err != nil {
 			return err
 		}
-		if p.Annotations == nil {
-			p.Annotations = map[string]string{}
-		}
-		p.Annotations[controller.AnnotationLastChangedBy] = id.Name
+		s.changedBy(p, id)
 		if err := s.C.Update(ctx, p); err != nil {
 			return err
 		}
@@ -576,10 +598,7 @@ func (s *Store) resetProfiles(ctx context.Context, id *Identity, uses func(*v1al
 				return err
 			}
 			cur.Spec.Validated = false
-			if cur.Annotations == nil {
-				cur.Annotations = map[string]string{}
-			}
-			cur.Annotations[controller.AnnotationLastChangedBy] = id.Name
+			s.changedBy(cur, id)
 			return s.C.Update(ctx, cur)
 		})
 		if err != nil {
@@ -618,6 +637,7 @@ func loginView(l *v1alpha1.Login) LoginView {
 		Description: l.Spec.Description,
 		RotatedAt:   l.Status.RotatedAt,
 		RotatedBy:   l.Status.RotatedBy,
+		ExpiresAt:   l.Status.ExpiresAt,
 
 		Destinations: l.Spec.Destinations,
 		AllowSigning: l.Spec.AllowSigning,
@@ -638,6 +658,11 @@ func (s *Store) ListLogins(ctx context.Context, id *Identity) ([]LoginView, erro
 	for i := range list.Items {
 		out = append(out, loginView(&list.Items[i]))
 	}
+	runs := &v1alpha1.AgentRunList{}
+	if err := s.C.List(ctx, runs, client.InNamespace(s.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing runs: %w", err)
+	}
+	addHealth(out, runs.Items)
 	slices.SortFunc(out, func(a, b LoginView) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
 }
@@ -731,6 +756,10 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 			return nil, err
 		}
 	}
+	expiresAt, setExpiry, err := in.expiry(value, hasValue)
+	if err != nil {
+		return nil, err
+	}
 	var knownHosts []byte
 	if in.Kind == v1alpha1.LoginSSHKey {
 		// The two values go into one Secret, which is replaced as a whole.
@@ -794,9 +823,13 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 			return nil, fmt.Errorf("creating login: %w", err)
 		}
 	}
-	if hasValue {
-		now := metav1.NewTime(s.clock())
-		login.Status = v1alpha1.LoginStatus{RotatedAt: &now, RotatedBy: id.Name}
+	if hasValue || setExpiry {
+		if hasValue {
+			// A new value starts with nothing known about the old one.
+			now := metav1.NewTime(s.clock())
+			login.Status = v1alpha1.LoginStatus{RotatedAt: &now, RotatedBy: id.Name}
+		}
+		login.Status.ExpiresAt = expiresAt
 		if err := s.C.Status().Update(ctx, login); err != nil {
 			return nil, fmt.Errorf("recording rotation: %w", err)
 		}
@@ -848,7 +881,11 @@ func (s *Store) DeleteLogin(ctx context.Context, id *Identity, name string) erro
 }
 
 func runView(r *v1alpha1.AgentRun) *RunView {
-	return &RunView{Name: r.Name, Spec: r.Spec, Status: r.Status}
+	v := &RunView{Name: r.Name, Spec: r.Spec, Status: r.Status}
+	if !r.CreationTimestamp.IsZero() {
+		v.CreatedAt = r.CreationTimestamp.DeepCopy()
+	}
+	return v
 }
 
 // ListRuns returns runs, newest first.

@@ -244,3 +244,21 @@ func TestShouldTick(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectedRunsCarryAReasonCode(t *testing.T) {
+	d := Decide(Snapshot{
+		GlobalSlots: 1,
+		Runs:        []Run{{Name: "gone", Profile: "none"}, {Name: "bad", Profile: "invalid"}, {Name: "wait", Profile: "new"}},
+		Profiles: map[string]ProfileState{
+			"invalid": {Exists: true, Reason: "x"},
+			"new":     {Exists: true, Valid: true},
+		},
+	})
+	for run, want := range map[string]string{
+		"gone": v1alpha1.ReasonProfileNotFound, "bad": v1alpha1.ReasonPolicyRefused, "wait": v1alpha1.ReasonNotApproved,
+	} {
+		if d.RejectCode[run] != want {
+			t.Errorf("%s: code %q, want %q", run, d.RejectCode[run], want)
+		}
+	}
+}

@@ -122,6 +122,30 @@ func ReviewDigest(env Env, h *v1alpha1.HarnessProfile, p *v1alpha1.AgentProfileS
 	}{spec, HarnessApprovalHash(&h.Spec), h.Spec.Model, boundLogins(env, names)})
 }
 
+// ContentDigest identifies the settings of a review without the object
+// identities, so that a review of objects that do not exist yet can be
+// compared with the review of the created ones.
+func ContentDigest(env Env, h *v1alpha1.HarnessProfile, p *v1alpha1.AgentProfileSpec) string {
+	spec := p.DeepCopy()
+	spec.Validated = false
+	names := append(AccessLogins(p), p.GitHub, h.Spec.Login)
+	logins := boundLogins(env, names)
+	repos := make([][]string, len(logins))
+	for i := range logins {
+		logins[i].UID = ""
+		if l, ok := env.Logins[logins[i].Name]; ok {
+			repos[i] = slices.Sorted(slices.Values(l.Spec.Repos))
+		}
+	}
+	return digest(struct {
+		Spec    *v1alpha1.AgentProfileSpec `json:"spec"`
+		Harness string                     `json:"harness"`
+		Model   string                     `json:"model"`
+		Logins  []boundLogin               `json:"logins"`
+		Repos   [][]string                 `json:"repos"`
+	}{spec, HarnessApprovalHash(&h.Spec), h.Spec.Model, logins, repos})
+}
+
 // NeedsReview reports whether validating a profile requires the digest of a
 // review.
 func NeedsReview(p *v1alpha1.AgentProfileSpec) bool {

@@ -45,6 +45,15 @@ const MessageNoCapacity = "no capacity"
 type Termination struct {
 	HarnessExit *int32 `json:"harnessExit"`
 	Error       string `json:"error"`
+	// Reason is one of the launcher reason codes, or empty.
+	Reason string `json:"reason"`
+}
+
+// launcherReasons are the codes a launcher outcome may carry.
+var launcherReasons = []string{
+	v1alpha1.ReasonRunCheckFailed, v1alpha1.ReasonSandboxFailed, v1alpha1.ReasonLoginUnavailable,
+	v1alpha1.ReasonModelLoginRejected, v1alpha1.ReasonGitHubAuthFailed, v1alpha1.ReasonCloneFailed,
+	v1alpha1.ReasonBranchMismatch, v1alpha1.ReasonSSHHostKeyMismatch,
 }
 
 // ParseTermination reads the launcher outcome from the terminated state of
@@ -67,6 +76,9 @@ func ParseTermination(pod *corev1.Pod) (*Termination, bool) {
 		}
 		// The error becomes the run message, which the API returns.
 		term.Error = redact.String(term.Error)
+		if !slices.Contains(launcherReasons, term.Reason) {
+			term.Reason = ""
+		}
 		return term, true
 	}
 	return nil, false
@@ -151,5 +163,30 @@ func FinalPhase(job *batchv1.Job, term *Termination, steps []v1alpha1.Step) (pha
 		return v1alpha1.PhaseFailed, fmt.Sprintf("harness exited with code %d", *exitCode), exitCode, true
 	default:
 		return v1alpha1.PhaseFailed, "launcher failed before the harness ran", nil, true
+	}
+}
+
+// FinalReason is the reason code of a finished launcher Job. It is empty for
+// a run that succeeded and while the Job runs.
+func FinalReason(job *batchv1.Job, term *Termination, steps []v1alpha1.Step) string {
+	phase, message, exitCode, done := FinalPhase(job, term, steps)
+	switch {
+	case !done || phase == v1alpha1.PhaseSucceeded:
+		return ""
+	case message == MessageNoCapacity:
+		return v1alpha1.ReasonNoCapacity
+	case phase == v1alpha1.PhaseTimedOut:
+		return v1alpha1.ReasonOutOfTime
+	case term == nil:
+		return v1alpha1.ReasonNoResult
+	case term.Reason != "":
+		return term.Reason
+	// A launcher without reason codes still says that its check failed.
+	case strings.HasPrefix(term.Error, "CheckError:"):
+		return v1alpha1.ReasonRunCheckFailed
+	case exitCode != nil && *exitCode != 0:
+		return v1alpha1.ReasonHarnessFailed
+	default:
+		return v1alpha1.ReasonLauncherFailed
 	}
 }

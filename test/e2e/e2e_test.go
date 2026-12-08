@@ -448,6 +448,9 @@ func TestAgentWorkflowOverMCP(t *testing.T) {
 	if final.Status.Phase != v1alpha1.PhaseSucceeded || final.Status.ExitCode == nil || *final.Status.ExitCode != 0 {
 		t.Fatalf("final run = %+v", final.Status)
 	}
+	if l := final.Status.Logins; l == nil || l.GitHub == "" || l.Model == "" || final.Status.Reason != "" {
+		t.Errorf("logins = %+v, reason %q", l, final.Status.Reason)
+	}
 	logsOut := decode[map[string]string](t, e.call(agent, "get_run_logs", map[string]any{"run": run.Name}))
 	if !strings.Contains(logsOut["text"], `"type":"result"`) {
 		t.Errorf("logs = %q", logsOut["text"])
@@ -460,6 +463,9 @@ func TestAgentWorkflowOverMCP(t *testing.T) {
 	done := decode[server.RunView](t, e.call(agent, "wait_run", map[string]any{"run": second.Name, "timeoutSeconds": 60}))
 	if done.Status.Phase != v1alpha1.PhaseCancelled {
 		t.Fatalf("cancelled run phase = %s", done.Status.Phase)
+	}
+	if done.Status.Reason != v1alpha1.ReasonCancelled {
+		t.Errorf("cancelled run reason = %q", done.Status.Reason)
 	}
 	eventually(t, 30*time.Second, func() error {
 		sel := client.MatchingLabels{controller.LabelRun: second.Name}

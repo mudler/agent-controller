@@ -68,7 +68,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	// A queued run with cancel set never starts.
 	for name, run := range runs {
 		if isQueued(run) && run.Spec.Cancel {
-			if err := r.finish(ctx, run, v1alpha1.PhaseCancelled, "cancelled before it started"); err != nil {
+			if err := r.finish(ctx, run, v1alpha1.PhaseCancelled, v1alpha1.ReasonCancelled, "cancelled before it started"); err != nil {
 				return ctrl.Result{}, err
 			}
 			delete(runs, name)
@@ -79,7 +79,7 @@ func (r *QueueReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.R
 	d := admission.Decide(snap)
 	var errs []error
 	for name, reason := range d.Reject {
-		if err := r.finish(ctx, runs[name], v1alpha1.PhaseRejected, reason); err != nil {
+		if err := r.finish(ctx, runs[name], v1alpha1.PhaseRejected, d.RejectCode[name], reason); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -270,6 +270,7 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 	run.Status.JobName = job.Name
 	run.Status.StartTime = &now
 	run.Status.Message = "launcher Job created"
+	run.Status.Logins = &v1alpha1.RunLogins{GitHub: gh.Name, Model: h.Spec.Login, Access: policy.AccessLogins(&prof.Spec)}
 	if err := r.Status().Update(ctx, run); err != nil {
 		return fmt.Errorf("setting run Starting: %w", err)
 	}
@@ -357,10 +358,11 @@ func (r *QueueReconciler) takeMemoryLock(ctx context.Context, run *v1alpha1.Agen
 }
 
 // finish sets a final phase on a run that never started.
-func (r *QueueReconciler) finish(ctx context.Context, run *v1alpha1.AgentRun, phase v1alpha1.Phase, message string) error {
+func (r *QueueReconciler) finish(ctx context.Context, run *v1alpha1.AgentRun, phase v1alpha1.Phase, code, message string) error {
 	now := metav1.Now()
 	run.Status.Phase = phase
 	run.Status.Message = message
+	run.Status.Reason = code
 	run.Status.QueuePosition = 0
 	run.Status.CompletionTime = &now
 	if err := r.Status().Update(ctx, run); err != nil && !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {

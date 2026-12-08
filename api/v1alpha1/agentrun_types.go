@@ -70,6 +70,44 @@ type Step struct {
 	At   metav1.Time `json:"at"`
 }
 
+// Run reason codes: why a run ended without success. They are stable, so
+// that a client can say what happened and what to do without reading the
+// message. A new code may be added; treat an unknown one as a failure.
+const (
+	// Set by the controller.
+	ReasonProfileNotFound = "ProfileNotFound"
+	ReasonPolicyRefused   = "PolicyRefused"
+	ReasonNotApproved     = "NotApproved"
+	ReasonCancelled       = "Cancelled"
+	ReasonNoCapacity      = "NoCapacity"
+	ReasonOutOfTime       = "OutOfTime"
+	ReasonNoResult        = "NoResult"
+	ReasonLauncherLost    = "LauncherLost"
+	ReasonLauncherFailed  = "LauncherFailed"
+	ReasonHarnessFailed   = "HarnessFailed"
+
+	// Reported by the launcher in its outcome.
+	ReasonRunCheckFailed     = "RunCheckFailed"
+	ReasonSandboxFailed      = "SandboxFailed"
+	ReasonLoginUnavailable   = "LoginUnavailable"
+	ReasonModelLoginRejected = "ModelLoginRejected"
+	ReasonGitHubAuthFailed   = "GitHubAuthFailed"
+	ReasonCloneFailed        = "CloneFailed"
+	ReasonBranchMismatch     = "BranchMismatch"
+	ReasonSSHHostKeyMismatch = "SSHHostKeyMismatch"
+)
+
+// RunLogins names the Logins that a run was started with.
+type RunLogins struct {
+	// +optional
+	GitHub string `json:"github,omitempty"`
+	// +optional
+	Model string `json:"model,omitempty"`
+	// Access lists the SSH, signing and file Logins.
+	// +optional
+	Access []string `json:"access,omitempty"`
+}
+
 // AgentRunStatus is written by the controller.
 type AgentRunStatus struct {
 	// +optional
@@ -94,6 +132,12 @@ type AgentRunStatus struct {
 	Message string `json:"message,omitempty"`
 	// +optional
 	Steps []Step `json:"steps,omitempty"`
+	// Reason is a stable code for why the run ended without success.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// +optional
+	Logins *RunLogins `json:"logins,omitempty"`
 }
 
 // AgentRun is one run of an AgentProfile.
