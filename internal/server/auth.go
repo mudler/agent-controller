@@ -153,15 +153,35 @@ func BearerToken(r *http.Request) string {
 // Middleware authenticates the bearer token and stores the identity in the
 // request context. It answers 401 with a JSON error otherwise.
 func Middleware(store TokenStore, next http.Handler) http.Handler {
+	return authMiddleware(store, nil, next)
+}
+
+// authMiddleware is Middleware that also accepts a session cookie when the
+// request has no Authorization header. A bearer header always wins.
+func authMiddleware(store TokenStore, sessions *sessionStore, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, err := store.Lookup(r.Context(), BearerToken(r))
+		var id *Identity
+		var err error
+		cookie := false
+		if sessions != nil && r.Header.Get("Authorization") == "" {
+			id, cookie, err = sessions.resolve(r, store)
+		}
+		if !cookie {
+			id, err = store.Lookup(r.Context(), BearerToken(r))
+		}
 		if err != nil {
-			if !errors.Is(err, ErrUnauthorized) {
-				err = newAPIError(http.StatusServiceUnavailable, "authorization", "token store unavailable")
-			} else {
+			var apiErr *APIError
+			switch {
+			case errors.As(err, &apiErr):
+				err = apiErr
+			case errors.Is(err, ErrUnauthorized):
 				err = newAPIError(http.StatusUnauthorized, "authorization", ErrUnauthorized.Error())
+			default:
+				err = newAPIError(http.StatusServiceUnavailable, "authorization", "token store unavailable")
 			}
-			w.Header().Set("WWW-Authenticate", `Bearer realm="agent-controller"`)
+			if apiErr, ok := err.(*APIError); ok && apiErr.Status != http.StatusForbidden {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="agent-controller"`)
+			}
 			WriteError(w, err)
 			return
 		}

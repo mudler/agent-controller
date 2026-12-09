@@ -1,6 +1,6 @@
 // The router and the frame around every page.
 
-import { api, lastAnswer, onApi, setToken, signedIn } from "./api.js";
+import { api, endSession, lastAnswer, onApi, restoreSession, setToken, signedIn, startSession } from "./api.js";
 import { h, icon, resetMarks } from "./dom.js";
 import { loadAll, needsYou, loginHealth, usersOf, ago } from "./model.js";
 import { badge, button, card, dialog, link, nav } from "./ui.js";
@@ -73,8 +73,8 @@ function themeButton() {
 
 const wordmark = () => h("div", { class: "wordmark" }, h("span", { class: "mark" }, icon("box")), h("span", null, "agent-controller"));
 
-function signOut() {
-  setToken("");
+async function signOut() {
+  await endSession();
   state.me = null;
   state.ended = false;
   draft = null;
@@ -99,7 +99,7 @@ function sidebar(active) {
       h("div", { class: "who" }, icon("lock"), h("strong", { class: "grow" }, isOwner() ? "Owner token" : "Token “" + state.me.name + "”"),
         h("button", { type: "button", class: "icon-button", "aria-label": "Sign out", title: "Sign out", on: { click: signOut } }, icon("logout"))),
       h("p", null, isOwner() ? "Can approve workers, change logins and start runs." : sentence(state.me)),
-      h("p", null, "Kept in this tab only. Closing the tab signs you out."),
+      h("p", null, "Kept for 12 hours of inactivity. Sign out ends it."),
       insecure() && h("p", { class: "warn-line" }, icon("warning"), h("span", null, "Plain HTTP: the token is not encrypted on the network."))),
     themeButton());
 }
@@ -112,7 +112,7 @@ function topbar() {
 
 function sessionMenu() {
     dialog(isOwner() ? "Owner token" : "Token “" + state.me.name + "”",
-      h("div", null, h("p", null, sentence(state.me)), h("p", { class: "muted" }, "Kept in this tab only. Closing the tab signs you out."),
+      h("div", null, h("p", null, sentence(state.me)), h("p", { class: "muted" }, "Kept for 12 hours of inactivity. Sign out ends it."),
         insecure() && h("p", { class: "warn-line" }, icon("warning"), h("span", null, "Plain HTTP: the token is not encrypted on the network.")),
         h("p", null, link("/policy", null, "Policy"), " · ", link("/objects", null, "Objects"))),
       (close) => [button("Close", { onPress: close }), button(dark() ? "Light theme" : "Dark theme", {
@@ -147,14 +147,12 @@ function signInPage(problem) {
       return;
     }
     message.textContent = "";
-    setToken(value);
     try {
-      state.me = await api("GET", "/v1/whoami");
+      state.me = await startSession(value);
       state.ended = false;
       token.value = "";
       render();
     } catch (err) {
-      setToken("");
       message.textContent = err.status === 401 ? "That token was not accepted." : "Cannot sign in: " + err.message;
     }
   };
@@ -174,7 +172,7 @@ function signInPage(problem) {
         h("li", null, h("strong", null, "Agent token: "), "read and start runs, edit workers. You can look around, but not approve.")),
       button("Sign in", { kind: "primary", size: "lg", cls: "wide", onPress: enter }),
       message,
-      h("p", { class: "hint" }, "The token stays in this tab’s memory only: not in cookies or storage. Reload or close the tab and you sign in again. Values you save are never shown again.")),
+      h("p", { class: "hint" }, "The browser keeps a session for 12 hours of inactivity. The token itself is never stored in the browser. Sign out ends the session. Values you save are never shown again.")),
     insecure() && h("div", { class: "callout warn" }, icon("warning"), h("div", null,
       h("strong", null, "This address uses plain HTTP."), " The token and every value you save cross the network unencrypted. Sign in only on a network you trust, or put the server behind HTTPS.")));
 }
@@ -355,4 +353,7 @@ onApi({
 });
 
 window.addEventListener("popstate", () => render());
-render();
+restoreSession().then((me) => {
+  state.me = me;
+  render();
+});

@@ -18,6 +18,10 @@ const maxBodyBytes = 1 << 20
 // /v1, the MCP server at /mcp, the web UI at / and an unauthenticated
 // /healthz.
 func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
+	return newHandler(s, tokens, logs, newSessionStore())
+}
+
+func newHandler(s *Store, tokens TokenStore, logs LogStreamer, sessions *sessionStore) http.Handler {
 	api := &restAPI{s: s, logs: logs}
 	v1 := http.NewServeMux()
 	v1.HandleFunc("GET /v1/whoami", api.whoami)
@@ -50,9 +54,10 @@ func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	})
 
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", Middleware(tokens, v1))
+	mux.Handle("/v1/", authMiddleware(tokens, sessions, v1))
 	mux.Handle("/mcp", NewMCPHandler(s, tokens, logs))
 	mountUI(mux)
+	mountSessions(mux, tokens, sessions)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))

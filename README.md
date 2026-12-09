@@ -75,6 +75,26 @@ steps, lists runs with the reason of a failure and their logs, manages logins
 and approves versions. The owner token can do all of it. Another token sees
 what its scopes allow.
 
+### Sessions
+
+Signing in trades the token for a session. The browser keeps only a random
+session id in the `ac_session` cookie (`HttpOnly`, `SameSite=Strict`, and
+`Secure` on HTTPS or when a proxy sends `X-Forwarded-Proto: https`). The
+token stays in server memory and the browser never stores it. A reload or a
+new tab stays signed in.
+
+- A session ends after 12 hours without a request, and 7 days after it began.
+- The server checks the token against the token store on every request, so
+  removing or rotating a token ends its sessions at once.
+- **Sign out** in the UI (or `DELETE /ui/session`) ends the session at once.
+- A server restart ends all sessions. The server keeps at most 256; the
+  oldest goes first.
+- A request with an `Authorization` header never uses the cookie. The MCP
+  endpoint accepts bearer tokens only.
+- A write that the cookie authenticates must send `X-Requested-With:
+  agent-controller`, and its `Origin` header, if any, must match the host.
+  The server sends no CORS headers.
+
 The UI uses other words than the API:
 
 | UI | API and custom resource |

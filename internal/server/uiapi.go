@@ -28,14 +28,7 @@ type WhoAmI struct {
 
 // whoami needs only a valid token: it tells the caller about itself.
 func (a *restAPI) whoami(w http.ResponseWriter, r *http.Request) {
-	id := identity(r)
-	out := WhoAmI{Name: id.Name, Scopes: []string{}}
-	for _, sc := range AllScopes {
-		if id.Scopes[sc] {
-			out.Scopes = append(out.Scopes, string(sc))
-		}
-	}
-	slices.Sort(out.Scopes)
+	out := whoAmIOf(identity(r))
 	writeJSON(w, http.StatusOK, out)
 }
 
