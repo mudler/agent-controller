@@ -72,7 +72,9 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"profile":"example","task":"Fix the 
 
 Open the address of the server and enter a token. The UI adds a worker in four
 steps, lists runs with the reason of a failure and their logs, manages logins
-and approves versions. The owner token can do all of it. Another token sees
+and approves versions. A worker has a "Runs at the same time" setting, capped
+by the policy (see [Runs at the same time](docs/first-run.md#runs-at-the-same-time)).
+The owner token can do all of it. Another token sees
 what its scopes allow.
 
 ### Sessions

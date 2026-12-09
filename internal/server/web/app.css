@@ -327,3 +327,26 @@ pre.log { min-height: 80px; white-space: pre-wrap; }
   .approve-bar p { order: 2; }
   .signin { padding-top: 32px; }
 }
+
+/* Runs at the same time. */
+.counter { display: inline-flex; align-items: center; border-radius: 8px; border: 1px solid var(--btnedge); background: var(--card); align-self: flex-start; }
+.counter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.counter .btn { min-height: 34px; padding: 0 10px; border: 0; border-radius: 7px; }
+.counter input { width: 56px; min-height: 34px; border: 0; border-radius: 0; text-align: center; font-weight: 600; background: transparent; padding: 0 4px; }
+.counter input:focus { outline: none; }
+.counter input.bad { color: var(--err-text); }
+.parallel { display: flex; flex-direction: column; gap: 10px; }
+.parallel-top { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; }
+.parallel-count { font-size: 20px; line-height: 26px; letter-spacing: -.01em; }
+.parallel-count strong { font-weight: 600; }
+.slots { display: flex; align-items: center; gap: 5px; }
+.slot { width: 24px; height: 24px; border-radius: 5px; box-sizing: border-box; display: inline-grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--on-accent); }
+.slot.busy { background: var(--accent); }
+.slot .icon { width: 12px; height: 12px; }
+.slot.queued { box-shadow: none; border: 1.5px dashed var(--muted); }
+.slot-line { width: 2px; height: 28px; background: var(--text); margin: 0 4px; }
+.save-notice:empty { display: none; }
+.run-wait { display: block; margin-top: 4px; }
+.limit-rows > div { display: flex; gap: 16px; justify-content: space-between; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--divider); }
+.limit-rows .hint { margin-top: 2px; }
+.field.wide { grid-column: 1 / -1; }

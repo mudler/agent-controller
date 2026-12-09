@@ -2,8 +2,8 @@
 
 import { api, path } from "./api.js";
 import { block, h, icon, inline, marks, quoted, visible } from "./dom.js";
-import { active, ago, cronText, day, duration, KINDS, modelName, needsYou, NAME, persistence, phaseOf, plural, policyLines, runsOf, started, taskOf, took, when } from "./model.js";
-import { button, buttonLink, callout, card, checkbox, chip, copyable, definitions, dialog, disclosure, empty, errorText, field, header, input, link, nav, route, select, table, textarea, writtenNote } from "./ui.js";
+import { active, ago, cronText, day, duration, KINDS, modelName, needsYou, NAME, otherRuns, parallelError, parallelHelp, parallelOf, persistence, phaseOf, plural, policyLines, runsOf, saveEffect, started, taskOf, took, waitReason, when } from "./model.js";
+import { button, buttonLink, callout, card, checkbox, chip, copyable, counter, definitions, dialog, disclosure, empty, errorText, field, header, input, link, nav, route, select, table, textarea, writtenNote } from "./ui.js";
 import { workerLine } from "./home.js";
 import { advancedBody } from "./advanced.js";
 
@@ -78,8 +78,8 @@ export function startRun(ctx, worker, state, running) {
     reason = "Fix the worker first: a run now would be refused.";
   }
   const free = Math.max(0, worker.spec.maxParallel - running);
-  const note = reason || (free ? (running ? free + " of " + plural(worker.spec.maxParallel, "slot") + " free." : "")
-    : "0 of " + plural(worker.spec.maxParallel, "slot") + " free: the run will wait until the current one ends.");
+  const note = reason || (free ? (running ? free + " of " + worker.spec.maxParallel + " free." : "")
+    : "0 of " + worker.spec.maxParallel + " free: the run will wait until one ends.");
   const start = button("Start", {
     kind: "primary", iconName: "play", disabled: Boolean(reason),
     onPress: async () => {
@@ -96,6 +96,30 @@ export function startRun(ctx, worker, state, running) {
   });
   return card({ class: "start-run" }, h("h2", null, "Start a run"), h("div", { class: "start-row" }, task, start),
     note && h("p", { class: "muted small" }, note), message);
+}
+
+// parallelCard shows how many runs of the worker go at once, how many wait,
+// and what else counts: the cluster has its own number.
+export function parallelCard(info, name) {
+  const slot = (kind) => h("span", { class: "slot " + kind }, kind === "busy" ? icon("spinner") : null);
+  const slots = [];
+  for (let i = 0; i < info.cap; i += 1) {
+    slots.push(slot(i < info.running ? "busy" : "free"));
+  }
+  if (info.waiting.length) {
+    slots.push(h("span", { class: "slot-line" }), ...info.waiting.slice(0, 8).map(() => slot("queued")));
+  }
+  const others = otherRuns(info.elsewhere);
+  const cluster = info.clusterCap
+    ? "The cluster also counts: " + info.clusterBusy + " of " + info.clusterCap + " slots in use" + (info.clusterBusy ? ", " + (info.running ? info.running + " here" : "none here") + (others ? " and " + others : "") : "") + "."
+    : "";
+  return card({ class: "parallel" },
+    h("div", { class: "parallel-top" },
+      h("div", null, h("h2", null, "Runs at the same time"),
+        h("p", { class: "parallel-count" }, h("strong", null, info.running + " of " + info.cap + " running"), info.waiting.length ? ", " + info.waiting.length + " waiting" : "")),
+      h("div", { class: "slots", role: "img", "aria-label": info.running + " of " + info.cap + " running, " + info.waiting.length + " waiting" }, slots)),
+    h("p", { class: "muted small" }, "A new run waits for a free slot and starts by itself. ", cluster),
+    h("div", null, link(route("workers", name, "settings"), null, "Change in Settings")));
 }
 
 function usesCard(me, data, worker, review) {
@@ -126,11 +150,13 @@ async function runsTab(ctx, data, worker) {
     api("GET", path("profiles", worker.name, "review")),
     api("GET", "/v1/runs?limit=100&profile=" + encodeURIComponent(worker.name)),
   ]);
+  const info = parallelOf(worker.name, data);
   const rows = runs.map((run) => {
     const phase = phaseOf(run);
     return [
       chip(phase.tone, phase.icon, phase.label),
-      h("span", { class: "clamp" }, quoted(taskOf(run))),
+      h("span", { class: "clamp" }, quoted(taskOf(run)),
+        run.status.phase === "Queued" && h("span", { class: "muted small run-wait" }, waitReason(info, run.name))),
       h("span", { class: "small" }, when(started(run)) + " by ", inline(run.spec.trigger === "schedule" ? "schedule" : run.spec.requestedBy === ctx.me.name ? "you" : run.spec.requestedBy)),
       h("span", { class: "small nowrap" }, took(run)),
       buttonLink("Open", route("runs", run.name), { size: "sm", kind: "quiet" }),
@@ -138,6 +164,7 @@ async function runsTab(ctx, data, worker) {
   });
   return h("div", { class: "split" },
     h("div", { class: "column" },
+      parallelCard(info, worker.name),
       startRun(ctx, worker, state, runs.filter(active).length),
       runs.length ? card({ class: "flush" }, table(["", "Task", "Started", "Took", ""], rows, "stack"))
         : empty("play", "No runs yet", "Start one above, or let an agent start it through MCP with the name " + worker.name + ".")),
@@ -194,32 +221,43 @@ function settingsTab(ctx, data, worker) {
   const schedule = scheduleFields(spec.schedule);
   const minutes = input({ type: "number", min: 1, value: String(Math.round(spec.budget.sessionSeconds / 60)) });
   const steps = input({ type: "number", min: 1, value: String(spec.budget.iterations) });
-  const parallel = input({ type: "number", min: 1, value: String(spec.maxParallel) });
+  const maxParallel = (data.policy && data.policy.limits && data.policy.limits.maxParallelPerProfile) || 0;
+  const parallel = counter(spec.maxParallel, { min: 1, max: maxParallel, label: "Runs at the same time", onChange: () => notify() });
   const cpu = input({ value: spec.resources.cpu });
   const memory = input({ value: spec.resources.memory });
   let remember = spec.memory === "enabled";
   const message = h("div");
+  // Everything this form does not show is kept as it is.
+  const read = () => {
+    const next = structuredClone(spec);
+    next.prompt = prompt.value;
+    next.harness = harness.value;
+    const when2 = schedule.read();
+    if (when2) {
+      next.schedule = when2;
+    } else {
+      delete next.schedule;
+    }
+    if (Math.round(spec.budget.sessionSeconds / 60) !== Number(minutes.value)) {
+      next.budget.sessionSeconds = Math.round(Number(minutes.value) * 60);
+    }
+    next.budget.iterations = Number(steps.value);
+    next.maxParallel = parallelError(parallel.value(), maxParallel) ? spec.maxParallel : Number(parallel.value().trim());
+    next.resources.cpu = cpu.value.trim();
+    next.resources.memory = memory.value.trim();
+    next.memory = remember ? "enabled" : "disabled";
+    return next;
+  };
+  const notice = h("div", { class: "save-notice", role: "status" });
   const save = button("Save", {
     kind: "primary", disabled: !editable,
     onPress: async () => {
-      // Everything this form does not show is kept as it is.
-      const next = structuredClone(spec);
-      next.prompt = prompt.value;
-      next.harness = harness.value;
-      const when2 = schedule.read();
-      if (when2) {
-        next.schedule = when2;
-      } else {
-        delete next.schedule;
+      const bad = parallelError(parallel.value(), maxParallel);
+      if (bad) {
+        message.replaceChildren(errorText(new Error(bad)));
+        return;
       }
-      if (Math.round(spec.budget.sessionSeconds / 60) !== Number(minutes.value)) {
-        next.budget.sessionSeconds = Math.round(Number(minutes.value) * 60);
-      }
-      next.budget.iterations = Number(steps.value);
-      next.maxParallel = Number(parallel.value);
-      next.resources.cpu = cpu.value.trim();
-      next.resources.memory = memory.value.trim();
-      next.memory = remember ? "enabled" : "disabled";
+      const next = read();
       save.disabled = true;
       message.replaceChildren();
       try {
@@ -236,6 +274,34 @@ function settingsTab(ctx, data, worker) {
       }
     },
   });
+  // The notice says what a save does to the approval, for the form as it is.
+  function notify() {
+    let effect;
+    try {
+      effect = saveEffect(spec, read());
+    } catch {
+      notice.replaceChildren();
+      return;
+    }
+    const out = [];
+    if (!worker.approved) {
+      if (effect.changed) {
+        out.push(callout("info", "info", h("strong", null, "This worker is not approved now."), " Saving does not change that."));
+      }
+    } else if (effect.pauses && effect.access) {
+      out.push(callout("warn", "warning", h("strong", null, "Saving pauses approval."), " ", inline(worker.name),
+        " has SSH, a git identity or home files, so any change needs your approval again. Until you approve, new runs wait" + (spec.schedule ? " and the schedule is skipped" : "") + "."));
+    } else if (effect.pauses) {
+      out.push(callout("warn", "warning", h("strong", null, "Saving pauses approval."),
+        " A new model setup needs your approval again. Until you approve, new runs wait" + (spec.schedule ? " and the schedule is skipped" : "") + "."));
+    } else if (effect.changed) {
+      out.push(callout("info", "info", h("strong", null, "Saving keeps the approval."), " ",
+        effect.onlyParallel ? "This worker has no SSH, git identity or home files, so the number of runs does not need a new approval."
+          : "This worker has no SSH, git identity or home files, and nothing you changed needs a new approval."));
+    }
+    notice.replaceChildren(...out);
+    save.querySelector("span").textContent = worker.approved && effect.pauses ? "Save and review" : "Save";
+  }
   const remove = button("Delete worker", {
     kind: "danger", size: "sm", disabled: !editable,
     onPress: () => dialog("Delete “" + worker.name + "”?",
@@ -252,7 +318,7 @@ function settingsTab(ctx, data, worker) {
         },
       })]),
   });
-  return h("div", { class: "column narrow" },
+  const page = h("div", { class: "column narrow" },
     !editable && callout("info", "lock", "This token cannot change workers."),
     card(null, h("h2", null, "What it does"),
       field("Standing instructions", prompt, "Sent with every run. The task of a run is added after it."),
@@ -260,13 +326,19 @@ function settingsTab(ctx, data, worker) {
     card(null, h("h2", null, "Schedule"), schedule.node),
     card(null, h("h2", null, "Limits"),
       h("div", { class: "field-grid" },
-        field("Minutes per run", minutes), field("Steps per run", steps), field("Runs at once", parallel),
+        field("Minutes per run", minutes), field("Steps per run", steps), field("Runs at the same time", parallel.node, parallelHelp(data.policy, spec.maxParallel), "wide"),
         field("CPU", cpu), field("Memory", memory, "For example 4Gi.")),
       checkbox(remember, "Remember notes between runs", "A later run can read what an earlier one saved.", (v) => {
         remember = v;
       })),
+    notice,
     card(null, h("p", { class: "muted small" }, persistence(spec), " The repository, logins and network are set when the worker is added; change them with the API or kubectl."),
       h("div", { class: "row" }, save, buttonLink("Cancel", route("workers", worker.name), { kind: "quiet" }), h("span", { class: "grow" }), remove), message));
+  for (const type of ["input", "change"]) {
+    page.addEventListener(type, notify);
+  }
+  notify();
+  return page;
 }
 
 async function historyTab(worker) {

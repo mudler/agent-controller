@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { block, h, inline } from "./dom.js";
 import { policyTiles } from "./home.js";
 import { usersOf } from "./model.js";
-import { card, copyable, definitions, empty, header, link, route, table } from "./ui.js";
+import { callout, card, copyable, definitions, empty, header, link, route, table } from "./ui.js";
 
 // yaml writes a value of the API as YAML. Strings that could be read as
 // something else are quoted as JSON, which YAML accepts.
@@ -47,12 +47,31 @@ export async function advancedBody(data, worker) {
     card(null, h("h2", null, "As YAML"), copyable(text)));
 }
 
+// limitsCard shows the two limits on runs at once. The policy is kept in Git,
+// so they are read here and changed there.
+export function limitsCard(data) {
+  const limits = data.policy.limits || {};
+  const perWorker = limits.maxParallelPerProfile || 0;
+  const total = limits.globalSlots || 0;
+  const busy = data.runs.filter((r) => r.status.phase === "Starting" || r.status.phase === "Running").length;
+  const above = data.workers.filter((w) => w.spec.maxParallel > perWorker).map((w) => w.name);
+  const row = (label, value, help) => h("div", null, h("div", null, h("strong", null, label), h("p", { class: "hint" }, help)), h("span", { class: "nowrap" }, value));
+  return card({ class: "limit-rows" }, h("h2", null, "Limits on runs at once"),
+    row("Most runs at once, per worker", String(perWorker), "No worker can be set higher. A worker set higher cannot run until you change one of the two."),
+    row("Most runs at once, in total", String(total), "All workers together. Runs over it wait for a free slot, oldest first."),
+    callout("info", "info", h("strong", null, "These cap every worker."), " In use now: " + busy + " of " + total + ". Workers set higher than the per-worker number: ",
+      above.length ? above.map((n, i) => [i > 0 && ", ", inline(n)]) : "none", "."),
+    h("p", { class: "muted small" }, "This page only shows them. The policy is kept in Git: to change either number, edit ",
+      inline("limits.maxParallelPerProfile"), " or ", inline("limits.globalSlots"), " in the AgentPolicy ", inline("default"), " and apply it. A worker can be set up to the first number on its Settings tab."));
+}
+
 export async function policyView(ctx) {
   const data = await ctx.data();
   return h("div", { class: "page", "data-title": "Policy" },
     header("Policy", { sub: "The ceiling for every worker. It is kept in Git by whoever runs the cluster; this page only reads it." }),
     data.policy ? [
       card(null, h("h2", null, "What it allows"), policyTiles(data.policy)),
+      limitsCard(data),
       card(null, h("h2", null, "As YAML"), copyable("# AgentPolicy \"default\"\n" + yaml({ spec: data.policy }))),
     ] : empty("shield", "There is no policy yet", "Nothing can run until whoever runs the cluster adds an AgentPolicy named default."));
 }

@@ -2,8 +2,8 @@
 
 import { api, path } from "./api.js";
 import { block, h, icon, inline, quoted } from "./dom.js";
-import { ago, ANTHROPIC, cronText, freeName, GITHUB_HOSTS, hostOf, modelName, NAME, persistence, plural, policyLines, usersOf, loginHealth, validSlug } from "./model.js";
-import { button, buttonLink, callout, card, checkbox, chip, copyable, definitions, disclosure, errorText, field, header, input, nav, radio, route, secret, select, table, textarea } from "./ui.js";
+import { ago, ANTHROPIC, cronText, freeName, GITHUB_HOSTS, hostOf, modelName, NAME, parallelError, parallelHelp, persistence, plural, policyLines, usersOf, loginHealth, validSlug } from "./model.js";
+import { button, buttonLink, callout, card, checkbox, chip, copyable, counter, definitions, disclosure, errorText, field, header, input, nav, radio, route, secret, select, table, textarea } from "./ui.js";
 import { githubCheck, MORE_PERMISSIONS, PERMISSIONS, valueInput } from "./secrets.js";
 import { modelSetup, permissions, scheduleFields, startRun } from "./workers.js";
 
@@ -682,8 +682,13 @@ function whatStep({ data, draft, go, paint, refreshSummary }) {
   const limitsText = () => l.minutes + " min per run, " + l.parallel + " at a time, " + l.cpu + " CPU, " + l.memory + ", " +
     (hasSSH(draft) ? "no memory between runs (it has a key)" : l.remember ? "remembers between runs" : "no memory between runs");
   const number = (key, label) => field(label, text(l, key, { type: "number", min: 1 }));
+  const maxParallel = policy.limits.maxParallelPerProfile || 0;
+  const parallel = counter(l.parallel, { min: 1, max: maxParallel, label: "Runs at the same time", onChange: (v) => {
+    l.parallel = v;
+    limitsSub.textContent = limitsText();
+  } });
   const limits = disclosure("list", "Limits", limitsText(), [
-    h("div", { class: "field-grid" }, number("minutes", "Minutes per run"), number("steps", "Steps per run"), number("parallel", "Runs at once"),
+    h("div", { class: "field-grid" }, number("minutes", "Minutes per run"), number("steps", "Steps per run"), field("Runs at the same time", parallel.node, ["Start with 1. Raise it when you trust the worker. ", parallelHelp(data.policy, 0)]),
       field("CPU", text(l, "cpu")), field("Memory", text(l, "memory")), field("Disk for the work", text(l, "workspace")), field("Temporary disk", text(l, "tmp"))),
     !hasSSH(draft) && checkbox(l.remember, "Remember notes between runs", "A later run can read what an earlier one saved.", (v) => (l.remember = v)),
   ], { open: draft.openParts.has("limits"), onToggle: (open) => (open ? draft.openParts.add("limits") : draft.openParts.delete("limits")) });
@@ -704,6 +709,11 @@ function whatStep({ data, draft, go, paint, refreshSummary }) {
       }
       if (!promptOf(draft).trim()) {
         return fail("Say what it should do.");
+      }
+      const badParallel = parallelError(l.parallel, maxParallel);
+      if (badParallel) {
+        draft.openParts.add("limits");
+        return fail(badParallel);
       }
       if (hasSSH(draft) && !draft.ssh.login && (!draft.ssh.key || !draft.ssh.knownHosts.trim())) {
         return fail("The SSH access needs a key and the host keys.");

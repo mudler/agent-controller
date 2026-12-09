@@ -106,6 +106,36 @@ export function secret(props) {
   return h("input", { type: "password", autocomplete: "off", spellcheck: "false", class: "mono", ...props });
 }
 
+// counter is a whole-number input with one fewer and one more buttons. It
+// stops at min and max; typing any other text is left for the caller to check.
+export function counter(value, { min = 1, max = 0, label, onChange } = {}) {
+  const box = input({ value: String(value), inputmode: "numeric", class: "counter-value", "aria-label": label });
+  const less = button("", { size: "sm", kind: "quiet", iconName: "minus", title: "One fewer" });
+  const more = button("", { size: "sm", kind: "quiet", iconName: "plus", title: "One more" });
+  less.setAttribute("aria-label", "One fewer");
+  more.setAttribute("aria-label", "One more");
+  const sync = (notify) => {
+    const n = Number(box.value.trim());
+    less.disabled = !(Number.isInteger(n) && n > min);
+    more.disabled = Boolean(max) && Number.isInteger(n) && n >= max;
+    box.classList.toggle("bad", box.value.trim() !== "" && (!Number.isInteger(n) || n < min || (Boolean(max) && n > max)));
+    if (notify && onChange) {
+      onChange(box.value);
+    }
+  };
+  const step = (by) => () => {
+    const n = Number(box.value.trim());
+    const base = Number.isInteger(n) ? n : min;
+    box.value = String(Math.max(min, max ? Math.min(max, base + by) : base + by));
+    sync(true);
+  };
+  less.addEventListener("click", step(-1));
+  more.addEventListener("click", step(1));
+  box.addEventListener("input", () => sync(true));
+  sync(false);
+  return { node: h("div", { class: "counter" }, less, box, more), input: box, value: () => box.value };
+}
+
 export function textarea(props) {
   return h("textarea", { autocomplete: "off", spellcheck: "false", rows: 4, ...props });
 }

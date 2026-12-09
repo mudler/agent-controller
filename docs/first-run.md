@@ -26,7 +26,8 @@ The owner approves a worker once. These edits cancel that approval, and every
 run is then refused with "profile ... is not validated by the owner" until the
 owner approves again:
 
-- Any edit of the worker itself (repository, prompt, egress, budget, logins).
+- Any edit of the worker's repository, GitHub login, egress or model setup. For
+  a worker with SSH, a git identity or home files, every edit.
 - Any edit of the model setup it uses: harness, version, endpoint, Login or
   `config`. Changing only the model name does not reset it.
 
@@ -35,6 +36,30 @@ cause and links to the approval page. Jobs that other tools start, for example
 from a board, are refused the same way.
 
 After you edit a model setup, approve again every worker that uses it.
+
+## Runs at the same time
+
+A worker has a number for how many of its runs may go at once. Set it on the
+worker's Settings tab (field "Runs at the same time", API field
+`spec.maxParallel`). It starts at 1. Extra runs wait for a free slot and start
+by themselves, oldest first. The worker's Runs tab shows, for example,
+"2 of 2 running, 1 waiting".
+
+Two numbers in the policy cap every worker. The policy is kept in Git, so the
+Policy page only shows them. To change one, edit the `AgentPolicy` and apply it:
+
+- `limits.maxParallelPerProfile`: the most runs at once for one worker. A
+  worker cannot be set above it. A worker that is already above it cannot run
+  until you lower it or raise the policy.
+- `limits.globalSlots`: the most runs at once for all workers together. Runs
+  over it wait for a free slot.
+
+The wizard asks for the number under "Limits", and shows what the policy allows.
+
+A limit is not a permission. Changing the number does not reset the approval of
+a worker without SSH, a git identity or home files. A worker with that access is
+approved as exactly one version, so any edit, this one too, needs a new
+approval. The Settings tab says which of the two applies before you save.
 
 ## Run failures and their causes
 

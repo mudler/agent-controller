@@ -311,6 +311,97 @@ export function persistence(spec) {
     : "A later change of the instructions, model, limits or schedule keeps the approval. A change of the repository, logins, network or model setup pauses it until you approve again.";
 }
 
+// parallelOf counts the runs of one worker and of the cluster. A run that is
+// starting or running holds a slot; a queued run waits for one.
+export function parallelOf(name, data) {
+  const limits = (data.policy && data.policy.limits) || {};
+  const worker = data.workers.find((w) => w.name === name);
+  const own = data.runs.filter((r) => r.spec.profile === name);
+  const waiting = own.filter((r) => r.status.phase === "Queued")
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.name.localeCompare(b.name));
+  const busy = data.runs.filter(active);
+  const elsewhere = new Map();
+  for (const r of busy.filter((x) => x.spec.profile !== name)) {
+    elsewhere.set(r.spec.profile, (elsewhere.get(r.spec.profile) || 0) + 1);
+  }
+  return {
+    cap: worker ? worker.spec.maxParallel : 0,
+    running: own.filter(active).length,
+    waiting: waiting.map((r) => r.name),
+    clusterCap: limits.globalSlots || 0,
+    clusterBusy: busy.length,
+    elsewhere,
+  };
+}
+
+// otherRuns says in words which workers hold the other slots.
+export function otherRuns(elsewhere) {
+  const names = [...elsewhere.keys()];
+  const n = [...elsewhere.values()].reduce((a, b) => a + b, 0);
+  return n === 0 ? "" : names.length === 1 ? n + " by " + names[0] : n + " by " + plural(names.length, "other worker");
+}
+
+// waitReason says why a queued run of a worker has not started, in the
+// order the controller checks: the worker first, then the cluster.
+export function waitReason(info, runName) {
+  const place = info.waiting.indexOf(runName) + 1;
+  const first = place > 0 ? "Waiting for a slot, " + (place === 1 ? "first in line" : "number " + place + " in line") + ". " : "Waiting for a slot. ";
+  if (info.cap && info.running >= info.cap) {
+    return first + info.running + " of " + info.cap + " runs of this worker are going.";
+  }
+  if (info.clusterCap && info.clusterBusy >= info.clusterCap) {
+    return first + "All " + info.clusterCap + " slots of the cluster are in use.";
+  }
+  return first;
+}
+
+// parallelError checks a Runs-at-the-same-time value against the policy
+// bound. The server checks it too; this only tells the person sooner.
+export function parallelError(text, max) {
+  const value = Number(String(text).trim());
+  if (String(text).trim() === "" || !Number.isInteger(value) || value < 1) {
+    return "Runs at the same time must be a whole number, 1 or more.";
+  }
+  if (max && value > max) {
+    return "Your policy allows up to " + max + " runs at the same time for one worker.";
+  }
+  return "";
+}
+
+// parallelHelp is the help under the field.
+export function parallelHelp(policy, current) {
+  const max = policy && policy.limits && policy.limits.maxParallelPerProfile;
+  const out = ["How many runs of this worker may go at once."];
+  if (max) {
+    out.push("Your policy allows up to " + max + ".");
+  }
+  out.push("Extra runs wait for a free slot.");
+  if (max && current > max) {
+    out.push("It is set above that now, so the worker cannot run until you lower it.");
+  }
+  return out.join(" ");
+}
+
+// approvalKept mirrors the server: what a save does to an approval. A
+// worker with SSH, a git identity or home files is approved as exactly one
+// version, so every change ends it. A worker without that access loses it
+// only for a new repository, GitHub login, network or model setup.
+// A limit such as the number of runs at the same time is not a permission.
+export function saveEffect(before, after) {
+  const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  const strip = (s) => ({ ...s, validated: undefined });
+  const changed = !same(strip(before), strip(after));
+  if (!changed) {
+    return { changed: false, pauses: false, access: usesAccess(before) };
+  }
+  if (usesAccess(before) || usesAccess(after)) {
+    return { changed, pauses: true, access: true };
+  }
+  const pauses = ["repos", "github", "egress", "harness", "ssh", "git", "homeFiles"].some((k) => !same(before[k], after[k]));
+  const onlyParallel = same({ ...strip(before), maxParallel: 0 }, { ...strip(after), maxParallel: 0 });
+  return { changed, pauses, access: false, onlyParallel };
+}
+
 // slug turns a repository or a word into a valid object name.
 export function slug(text, max = 40) {
   const s = String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0, max).replace(/-+$/, "");
