@@ -263,7 +263,7 @@ func TestGitHubCheckTalksOnlyToTheFixedHost(t *testing.T) {
 	}
 	for _, value := range []string{"", "two words", "a\nb", `{"x":1}`} {
 		ts.mustDo("POST", "/v1/logins/check", "owner-token",
-			map[string]any{"value": value, "repository": "acme/web-shop"}, http.StatusUnprocessableEntity)
+			map[string]any{"value": value, "repository": "acme/web-shop"}, http.StatusBadRequest)
 	}
 	// The caller cannot choose the host.
 	ts.mustDo("POST", "/v1/logins/check", "owner-token",
@@ -280,6 +280,22 @@ func TestGitHubCheckTalksOnlyToTheFixedHost(t *testing.T) {
 	got := decodeInto[GitHubCheck](t, ts.mustDo("POST", "/v1/logins/check", "owner-token", checkBody("acme/web-shop"), http.StatusOK))
 	if got.OK || len(other.paths) != 0 {
 		t.Errorf("redirect followed: %+v %v", got, other.paths)
+	}
+}
+
+func TestGitHubCheckUsesTheTrimmedToken(t *testing.T) {
+	ts := newTestServer(t)
+	gh := newFakeGitHub(t)
+	ts.store.githubAPI = gh.srv.URL
+	body := map[string]any{"value": " \t" + checkToken + "\r\n", "repository": "acme/web-shop"}
+	ts.mustDo("POST", "/v1/logins/check", "owner-token", body, http.StatusOK)
+	if len(gh.auth) == 0 {
+		t.Fatal("GitHub was not called")
+	}
+	for _, a := range gh.auth {
+		if a != "Bearer "+checkToken {
+			t.Errorf("authorization header = %q", a)
+		}
 	}
 }
 

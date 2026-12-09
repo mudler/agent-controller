@@ -78,10 +78,13 @@ func (s *Store) CheckGitHubToken(ctx context.Context, id *Identity, in GitHubChe
 	if !policy.ValidSlug(in.Repository) {
 		return nil, newAPIError(http.StatusUnprocessableEntity, "repository", "must be owner/name")
 	}
-	token := strings.TrimSpace(in.Value)
-	notPrintable := func(r rune) bool { return r <= ' ' || r > '~' }
-	if token == "" || token[0] == '{' || len(token) > 1024 || strings.IndexFunc(token, notPrintable) >= 0 {
-		return nil, newAPIError(http.StatusUnprocessableEntity, "value", "must be only the token, on one line")
+	clean, err := cleanToken([]byte(in.Value))
+	if err != nil {
+		return nil, err
+	}
+	token := string(clean)
+	if token[0] == '{' || len(token) > 1024 {
+		return nil, newAPIError(http.StatusBadRequest, "value", "must be only the token, on one line")
 	}
 	ctx, cancel := context.WithTimeout(ctx, githubCheckTimeout)
 	defer cancel()

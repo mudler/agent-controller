@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -716,14 +717,37 @@ var loginKinds = []v1alpha1.LoginKind{
 	v1alpha1.LoginClaudeSetupToken, v1alpha1.LoginSSHKey, v1alpha1.LoginSSHSigningKey, v1alpha1.LoginFiles,
 }
 
-// setupToken trims the space around a "claude setup-token" token, which a
-// paste or a file adds, and rejects a value that cannot be one. The error
-// never repeats the value.
+// tokenKind reports whether a kind holds a single-line token. Only these
+// values are trimmed: keys, JSON and files need their exact bytes.
+func tokenKind(k v1alpha1.LoginKind) bool {
+	return k == v1alpha1.LoginGitHubToken || k == v1alpha1.LoginModelAPIKey || k == v1alpha1.LoginClaudeSetupToken
+}
+
+// cleanToken removes the space, tab, CR and LF around a token, which a paste,
+// a file or "echo" adds, and rejects a value that is empty or has white space
+// or a control character inside. The error never repeats the value.
+func cleanToken(value []byte) ([]byte, error) {
+	token := bytes.Trim(value, " \t\r\n")
+	inside := func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
+	if len(token) == 0 {
+		return nil, newAPIError(http.StatusBadRequest, "value", "the token is empty; paste only the token")
+	}
+	if bytes.IndexFunc(token, inside) >= 0 {
+		return nil, newAPIError(http.StatusBadRequest, "value", "the token has a space or a line break inside; paste only the token")
+	}
+	return token, nil
+}
+
+// setupToken cleans a "claude setup-token" token and rejects a value that
+// cannot be one.
 func setupToken(value []byte) ([]byte, error) {
-	token := bytes.TrimSpace(value)
-	notPrintable := func(r rune) bool { return r <= ' ' || r > '~' }
-	if len(token) == 0 || token[0] == '{' || bytes.IndexFunc(token, notPrintable) >= 0 {
-		return nil, newAPIError(http.StatusUnprocessableEntity, "value",
+	token, err := cleanToken(value)
+	if err != nil {
+		return nil, err
+	}
+	notPrintable := func(r rune) bool { return r > '~' }
+	if token[0] == '{' || bytes.IndexFunc(token, notPrintable) >= 0 {
+		return nil, newAPIError(http.StatusBadRequest, "value",
 			"must be only the token that claude setup-token prints, on one line")
 	}
 	return token, nil
@@ -748,6 +772,10 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 	}
 	if hasValue && in.Kind == v1alpha1.LoginClaudeSetupToken {
 		if value, err = setupToken(value); err != nil {
+			return nil, err
+		}
+	} else if hasValue && tokenKind(in.Kind) {
+		if value, err = cleanToken(value); err != nil {
 			return nil, err
 		}
 	}

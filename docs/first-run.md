@@ -51,9 +51,12 @@ After you edit a model setup, approve again every worker that uses it.
 
 Check these in order:
 
-1. **Whitespace in the token.** A token saved with a space or a newline at the
-   end fails every GitHub call. Save the value without it
-   (`printf %s "$TOKEN" | ...`, not `echo`).
+1. **Whitespace in the token.** The server trims the space, tab and line
+   breaks around a `github-token`, `model-api-key` or `claude-setup-token`
+   value when you save it, and it rejects a value with a space or a line break
+   inside. A token saved by an older version, or written with kubectl, can
+   still have a trailing newline: save it again, and use `printf %s "$TOKEN"`
+   instead of `echo`.
 2. **Access to the repository.** The token must see the repository. A
    fine-grained token needs the repository selected and "Contents: read".
 3. **The branch exists** and is the default branch of the repository.

@@ -56,7 +56,7 @@ func TestRESTClaudeSetupTokenLogin(t *testing.T) {
 		"non-ASCII":        testSetupToken + "é",
 	} {
 		status, out := ts.do(http.MethodPut, path, "owner-token", map[string]any{"kind": "claude-setup-token", "value": value})
-		if status != http.StatusUnprocessableEntity || !strings.Contains(out, `"field":"value"`) {
+		if status != http.StatusBadRequest || !strings.Contains(out, `"field":"value"`) {
 			t.Errorf("%s: %d %s", name, status, out)
 		}
 	}

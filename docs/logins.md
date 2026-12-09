@@ -82,6 +82,13 @@ curl -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
 ```
 
 - A new Login and a kind change need a value.
+- For `github-token`, `model-api-key` and `claude-setup-token`, the server
+  removes the spaces, tabs and line breaks before and after the value, so a
+  token sent by `echo` is stored without its newline. A value that is empty
+  after this, or that has a space, line break or control character inside, is
+  refused with status 400: paste only the token. The GitHub check trims the
+  same way. Other kinds are stored as sent: a key needs its last newline and
+  a file needs its exact bytes. kubectl does not trim.
 - To change only the metadata, send the same kind without a value.
 - Each change with a value sets `rotatedAt` and `rotatedBy`.
 - `expiresAt` (RFC 3339) records when the value stops working, and `""` removes
