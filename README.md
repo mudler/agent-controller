@@ -94,6 +94,13 @@ new tab stays signed in.
 - A write that the cookie authenticates must send `X-Requested-With:
   agent-controller`, and its `Origin` header, if any, must match the host.
   The server sends no CORS headers.
+- One token has at most 16 sessions. A new one evicts that token's oldest,
+  never another token's.
+
+Cookies are not isolated by port. Another service on the same host name but
+another port receives the cookie, so do not host untrusted services on that
+host name. A proxy must keep the original `Host` header, or browser writes are
+refused.
 
 The UI uses other words than the API:
 

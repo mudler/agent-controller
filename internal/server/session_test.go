@@ -166,7 +166,7 @@ func TestSessionCapAndPurge(t *testing.T) {
 	first, _ := e.signIn("owner-token")
 	for i := 1; i < sessionCap; i++ {
 		e.clock.advance(time.Second)
-		if _, err := e.store.create("owner-token"); err != nil {
+		if _, err := e.store.create("owner-token", "owner"+strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -341,5 +341,36 @@ func TestSessionIDAndTokenAreNeverLogged(t *testing.T) {
 		if strings.Contains(s, sid) || strings.Contains(s, "owner-token") {
 			t.Errorf("secret in %q", s)
 		}
+	}
+}
+
+func TestSessionCapPerToken(t *testing.T) {
+	e := newSessionEnv(t)
+	other, _ := e.signIn("owner-token")
+	e.clock.advance(time.Second)
+	var mine []string
+	for i := 0; i < sessionCapPerToken+5; i++ {
+		e.clock.advance(time.Second)
+		sid, _ := e.signIn("reader-token")
+		mine = append(mine, sid)
+	}
+	// A low-scope token looping cannot sign out another token.
+	e.status(200, "GET", "/ui/session", cookieOf(other))
+	// Its own oldest sessions went first.
+	for i, sid := range mine {
+		want := 200
+		if i < 5 {
+			want = 401
+		}
+		e.status(want, "GET", "/ui/session", cookieOf(sid))
+	}
+	n := 0
+	for _, v := range e.store.m {
+		if v.name == "reader" {
+			n++
+		}
+	}
+	if n != sessionCapPerToken {
+		t.Errorf("reader sessions = %d", n)
 	}
 }

@@ -27,6 +27,9 @@ const (
 	sessionMax = 7 * 24 * time.Hour
 	// sessionCap bounds the number of sessions in memory.
 	sessionCap = 256
+	// sessionCapPerToken bounds the sessions of one token identity, so a
+	// token that signs in in a loop cannot push out the sessions of others.
+	sessionCapPerToken = 16
 	// csrfHeader must be on every state-changing request that the cookie
 	// authenticates. A cross-site form cannot send it, and a cross-origin
 	// fetch needs a preflight that the server never allows.
@@ -36,6 +39,7 @@ const (
 
 type session struct {
 	token    string
+	name     string
 	created  time.Time
 	lastSeen time.Time
 }
@@ -57,7 +61,7 @@ func (s *sessionStore) expired(v *session, now time.Time) bool {
 }
 
 // create stores a session for the token and returns its id.
-func (s *sessionStore) create(token string) (string, error) {
+func (s *sessionStore) create(token, name string) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -71,17 +75,31 @@ func (s *sessionStore) create(token string) (string, error) {
 			delete(s.m, k)
 		}
 	}
-	for len(s.m) >= sessionCap {
-		oldest := ""
+	// Make room: first within the identity, then overall.
+	s.evictOldest(func(v *session) bool { return v.name == name }, sessionCapPerToken)
+	s.evictOldest(func(*session) bool { return true }, sessionCap)
+	s.m[sid] = &session{token: token, name: name, created: now, lastSeen: now}
+	return sid, nil
+}
+
+// evictOldest drops the oldest matching sessions until fewer than limit match.
+func (s *sessionStore) evictOldest(match func(*session) bool, limit int) {
+	for {
+		count, oldest := 0, ""
 		for k, v := range s.m {
+			if !match(v) {
+				continue
+			}
+			count++
 			if oldest == "" || v.created.Before(s.m[oldest].created) {
 				oldest = k
 			}
 		}
+		if count < limit {
+			return
+		}
 		delete(s.m, oldest)
 	}
-	s.m[sid] = &session{token: token, created: now, lastSeen: now}
-	return sid, nil
 }
 
 // use returns the token of a live session and slides its idle timer.
@@ -209,7 +227,7 @@ func mountSessions(mux *http.ServeMux, tokens TokenStore, s *sessionStore) {
 		if old, err := r.Cookie(SessionCookie); err == nil {
 			s.end(old.Value)
 		}
-		sid, err := s.create(token)
+		sid, err := s.create(token, id.Name)
 		if err != nil {
 			fail(w, newAPIError(http.StatusInternalServerError, "session", "cannot create a session"))
 			return
