@@ -168,7 +168,7 @@ only when they come before the agent starts. `ModelLoginRejected` and
 
 Credentials are `Login` objects. Many profiles and parallel runs can share
 one Login. Create and rotate them in the web UI, with the REST API or with
-kubectl. See [docs/logins.md](docs/logins.md).
+kubectl. See [docs/logins.md](docs/logins.md). If a first run fails, see [docs/first-run.md](docs/first-run.md).
 
 ## SSH, git identity and home files
 
