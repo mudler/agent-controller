@@ -50,8 +50,8 @@ func TestBuildJob(t *testing.T) {
 			t.Errorf("template label lost: %v", labels)
 		}
 	}
-	if got := ptr.Deref(job.Spec.ActiveDeadlineSeconds, 0); got != 3600 {
-		t.Errorf("activeDeadlineSeconds = %d, want 3600", got)
+	if got := ptr.Deref(job.Spec.ActiveDeadlineSeconds, 0); got != 3780 {
+		t.Errorf("activeDeadlineSeconds = %d, want 3780", got)
 	}
 	if got := ptr.Deref(job.Spec.BackoffLimit, -1); got != 0 {
 		t.Errorf("backoffLimit = %d, want 0", got)

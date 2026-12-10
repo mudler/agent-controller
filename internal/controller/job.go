@@ -15,8 +15,8 @@ import (
 )
 
 // JobDeadlinePadding is added to the session budget for the launcher Job
-// deadline, to cover sandbox start and cleanup.
-const JobDeadlinePadding = 600
+// deadline, to cover sandbox start, collection of the run files and cleanup.
+const JobDeadlinePadding = 780
 
 // LoadJobTemplate reads the launcher Job template. It must have a container
 // named "launcher".
