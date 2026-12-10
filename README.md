@@ -166,6 +166,41 @@ only when they come before the agent starts. `ModelLoginRejected` and
 `status.logins` names the logins that the admitted run uses. The API derives
 `lastUsedAt` and `lastFailure` of a login from it.
 
+## Run files
+
+A worker can return files, such as logs and screenshots. The controller gives
+each launcher a token for its own run (`--upload-url` of the controller role:
+the address of the server inside the cluster, such as
+`http://agent-controller:8080`), the launcher uploads the files, and
+`get_run`, `wait_run` and `GET /v1/runs/{name}` list them. The feature is off
+until both flags are set: `--upload-url` and `--files-dir`.
+
+| Server flag | Default | Meaning |
+|---|---|---|
+| `--files-dir` | empty (off) | Directory for the files. Mount a volume here. |
+| `--files-url` | `--public-url` | Base address of the download links. Without one, files are listed with no link. |
+| `--files-max-total` | `8Gi` | Limit of all runs together |
+| `--files-ttl` | `168h` | Files of a run are removed after this time |
+
+One file has at most 64 MiB. One run has at most 40 files and 256 MiB.
+
+The directory needs a volume:
+
+- Give the server a volume of its own, writable by its user (65532 in the
+  image; set `fsGroup: 65532`), larger than `--files-max-total`. Use it for
+  nothing else: the server removes old directories in it.
+- Run **one replica** per volume, with the Deployment strategy `Recreate`. The
+  limits and the link key are in memory, and a second server on the volume
+  removes the uploads in progress of the first.
+
+Each file comes with a download link that needs no token. It works for 15
+minutes, for that file only, and ends sooner when the run is deleted or the
+server restarts; read the run again for a new link. Anyone who has the link can
+use it. The files come from the agent and are untrusted: the server always
+sends them as an attachment, never as a page. The address of `--files-url` must
+be reachable by whoever downloads; over `http` the link and the file are not
+encrypted.
+
 ## Logins
 
 Credentials are `Login` objects. Many profiles and parallel runs can share

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -99,6 +100,7 @@ func (s *Store) uploadFile(w http.ResponseWriter, r *http.Request, run *v1alpha1
 	body := http.MaxBytesReader(w, r.Body, files.MaxFileBytes)
 	info, err := s.Files.Put(string(run.UID), r.PathValue("name"), r.ContentLength, body)
 	if err != nil {
+		logStoreError(run.Name, err)
 		WriteError(w, uploadError(err))
 		return
 	}
@@ -128,10 +130,21 @@ func (s *Store) uploadSkipped(w http.ResponseWriter, r *http.Request, run *v1alp
 		return
 	}
 	if err := s.Files.SetSkipped(string(run.UID), body.Skipped); err != nil {
+		logStoreError(run.Name, err)
 		WriteError(w, uploadError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, struct{}{})
+}
+
+// logStoreError tells the operator of a store that is full or fails. The
+// other refusals are the launcher's, and it gets them in the answer.
+func logStoreError(run string, err error) {
+	var apiErr *APIError
+	if errors.As(uploadError(err), &apiErr) && !errors.Is(err, files.ErrFull) {
+		return
+	}
+	log.Printf("storing the files of run %q: %v", run, err)
 }
 
 // uploadError gives a refusal of the store its status. The reason is the

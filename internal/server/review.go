@@ -302,13 +302,16 @@ func (s *Store) reviewURL(profile string) string {
 }
 
 // checkPublicURL accepts the address people use to reach the pages.
-func checkPublicURL(raw string) error {
+func checkPublicURL(raw string) error { return checkAddress("--public-url", raw) }
+
+// checkAddress accepts an empty value or a base address for links.
+func checkAddress(flagName, raw string) error {
 	if raw == "" {
 		return nil
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("--public-url must be an http or https address without credentials, query or fragment")
+		return errors.New(flagName + " must be an http or https address without credentials, query or fragment")
 	}
 	return nil
 }

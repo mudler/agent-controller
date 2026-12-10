@@ -15,7 +15,8 @@ import (
 const maxBodyBytes = 1 << 20
 
 // NewHandler returns the HTTP handler of the server: the REST API under
-// /v1, the MCP server at /mcp, the web UI at / and an unauthenticated
+// /v1, the MCP server at /mcp, the web UI at /, the uploads of run files
+// under /upload, their signed links under /dl and an unauthenticated
 // /healthz.
 func NewHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	return newHandler(s, tokens, logs, newSessionStore())
@@ -57,6 +58,7 @@ func newHandler(s *Store, tokens TokenStore, logs LogStreamer, sessions *session
 	mux.Handle("/v1/", authMiddleware(tokens, sessions, v1))
 	mux.Handle("/mcp", NewMCPHandler(s, tokens, logs))
 	mountUpload(mux, s)
+	mountDownload(mux, s)
 	mountUI(mux)
 	mountSessions(mux, tokens, sessions)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

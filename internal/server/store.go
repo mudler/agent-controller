@@ -45,8 +45,14 @@ var loginRepoPattern = regexp.MustCompile(`^(\*|[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+
 type Store struct {
 	// PublicURL is the address people use to open the pages, if known.
 	PublicURL string
-	// Files keeps the files that runs return. Nil turns uploads off.
+	// Files keeps the files that runs return. Nil turns uploads and
+	// downloads off.
 	Files *files.Store
+	// FilesURL is the base address of the download links. Empty lists the
+	// files without links.
+	FilesURL string
+	// links signs the download links of this process.
+	links linkSigner
 	// uploadTimeout overrides defaultUploadTimeout.
 	uploadTimeout time.Duration
 	// C reads and writes the API. It should not be cached, so the server
@@ -97,6 +103,10 @@ type RunView struct {
 	CreatedAt *metav1.Time            `json:"createdAt,omitempty"`
 	Spec      v1alpha1.AgentRunSpec   `json:"spec"`
 	Status    v1alpha1.AgentRunStatus `json:"status"`
+	// Files and FilesSkipped are what the run returned and did not return.
+	// Only GetRun sets them.
+	Files        []RunFile       `json:"files,omitempty"`
+	FilesSkipped []files.Skipped `json:"filesSkipped,omitempty"`
 }
 
 // LoginView is the API shape of a Login. It never holds a value.
@@ -962,7 +972,7 @@ func (s *Store) ListRuns(ctx context.Context, id *Identity, f RunFilter) ([]RunV
 	return out, nil
 }
 
-// GetRun returns one run.
+// GetRun returns one run and the files it returned.
 func (s *Store) GetRun(ctx context.Context, id *Identity, name string) (*RunView, error) {
 	if err := Require(id, ScopeRunsRead); err != nil {
 		return nil, err
@@ -971,7 +981,9 @@ func (s *Store) GetRun(ctx context.Context, id *Identity, name string) (*RunView
 	if err := s.C.Get(ctx, s.key(name), run); err != nil {
 		return nil, fmt.Errorf("getting run: %w", err)
 	}
-	return runView(run), nil
+	v := runView(run)
+	s.attachFiles(v, run)
+	return v, nil
 }
 
 // CreateRun starts a run of a profile. requestedBy is the token name. A busy

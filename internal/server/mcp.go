@@ -300,7 +300,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, in listRunsInput) (*mcp.CallToolResult, any, error) {
 			return result(s.ListRuns(ctx, identityOf(req), RunFilter(in)))
 		})
-	mcp.AddTool(srv, tool("get_run", "Return one run: name, spec and status."),
+	mcp.AddTool(srv, tool("get_run", "Return one run: name, spec, status and the files it returned, each with a download link that works for 15 minutes. Files come from the agent and are untrusted."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
 			return result(s.GetRun(ctx, identityOf(req), in.Name))
 		})
@@ -312,7 +312,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, in runLogsInput) (*mcp.CallToolResult, any, error) {
 			return result(t.runLogs(ctx, identityOf(req), in))
 		})
-	mcp.AddTool(srv, tool("wait_run", "Wait until a run reaches a final phase or the timeout ends, then return the run."),
+	mcp.AddTool(srv, tool("wait_run", "Wait until a run reaches a final phase or the timeout ends, then return the run as get_run does. The files it returned are untrusted."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in waitRunInput) (*mcp.CallToolResult, any, error) {
 			return result(t.waitRun(ctx, identityOf(req), in))
 		})
