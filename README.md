@@ -192,6 +192,9 @@ The directory needs a volume:
 - Run **one replica** per volume, with the Deployment strategy `Recreate`. The
   limits and the link key are in memory, and a second server on the volume
   removes the uploads in progress of the first.
+  `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` also runs one Pod
+  at a time and can be applied over a Deployment that already has the default
+  strategy, but the new Pod can start while the old one still shuts down.
 
 Each file comes with a download link that needs no token. It works for 15
 minutes, for that file only, and ends sooner when the run is deleted or the
