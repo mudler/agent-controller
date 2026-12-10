@@ -499,10 +499,10 @@ func TestEndpointHostInsecure(t *testing.T) {
 		want          string
 		wantErr       bool
 	}{
-		{name: "http with port", in: "http://192.168.68.227:31583", allowInsecure: true, want: "192.168.68.227:31583"},
+		{name: "http with port", in: "http://192.0.2.10:31583", allowInsecure: true, want: "192.0.2.10:31583"},
 		{name: "http with path", in: "http://LocalAI.example.com:8080/v1", allowInsecure: true, want: "localai.example.com:8080"},
-		{name: "http without port rejected", in: "http://192.168.68.227", allowInsecure: true, wantErr: true},
-		{name: "http rejected when flag off", in: "http://192.168.68.227:31583", wantErr: true},
+		{name: "http without port rejected", in: "http://192.0.2.10", allowInsecure: true, wantErr: true},
+		{name: "http rejected when flag off", in: "http://192.0.2.10:31583", wantErr: true},
 		{name: "https still fine when flag on", in: "https://models.example.com/v1", allowInsecure: true, want: "models.example.com:443"},
 		{name: "https port still rejected when flag on", in: "https://models.example.com:8443/v1", allowInsecure: true, wantErr: true},
 	}
@@ -519,9 +519,9 @@ func TestEndpointHostInsecure(t *testing.T) {
 func TestValidateHarnessInsecureEndpoint(t *testing.T) {
 	env := testEnv()
 	env.Policy.Spec.AllowInsecureEndpoints = true
-	env.Policy.Spec.ModelEndpoints = append(env.Policy.Spec.ModelEndpoints, "http://192.168.68.227:31583")
+	env.Policy.Spec.ModelEndpoints = append(env.Policy.Spec.ModelEndpoints, "http://192.0.2.10:31583")
 	h := testHarness().Spec
-	h.Endpoint = "http://192.168.68.227:31583"
+	h.Endpoint = "http://192.0.2.10:31583"
 	if errs := ValidateHarness(env, &h); errs != nil {
 		t.Fatalf("ValidateHarness() = %v, want nil", errs)
 	}
@@ -534,7 +534,7 @@ func TestValidateHarnessInsecureEndpoint(t *testing.T) {
 	}
 
 	// http without an explicit port is rejected even with the flag on.
-	h.Endpoint = "http://192.168.68.227"
+	h.Endpoint = "http://192.0.2.10"
 	env.Policy.Spec.ModelEndpoints = append(env.Policy.Spec.ModelEndpoints, h.Endpoint)
 	env.Policy.Spec.AllowInsecureEndpoints = true
 	if fe := findField(ValidateHarness(env, &h), "endpoint"); fe == nil {
@@ -544,10 +544,10 @@ func TestValidateHarnessInsecureEndpoint(t *testing.T) {
 
 func TestRunHostsInsecure(t *testing.T) {
 	h := testHarness().Spec
-	h.Endpoint = "http://192.168.68.227:31583"
+	h.Endpoint = "http://192.0.2.10:31583"
 	p := testProfile()
 	p.Egress.ExtraHosts = []string{"github.com:443"}
-	want := []string{"192.168.68.227:31583", "github.com:443"}
+	want := []string{"192.0.2.10:31583", "github.com:443"}
 	if got := RunHosts(p, &h); !slices.Equal(got, want) {
 		t.Errorf("RunHosts() = %v, want %v", got, want)
 	}
@@ -556,13 +556,13 @@ func TestRunHostsInsecure(t *testing.T) {
 func TestValidateEgressInsecureHost(t *testing.T) {
 	env := testEnv()
 	env.Policy.Spec.AllowInsecureEndpoints = true
-	env.Policy.Spec.Egress.Hosts = append(env.Policy.Spec.Egress.Hosts, "192.168.68.227:31583")
+	env.Policy.Spec.Egress.Hosts = append(env.Policy.Spec.Egress.Hosts, "192.0.2.10:31583")
 	h := testHarness()
-	h.Spec.Endpoint = "http://192.168.68.227:31583"
+	h.Spec.Endpoint = "http://192.0.2.10:31583"
 	p := testProfile()
 	p.Egress = v1alpha1.ProfileEgress{
 		Mode:       v1alpha1.EgressAllowlist,
-		ExtraHosts: []string{"github.com:443", "192.168.68.227:31583"},
+		ExtraHosts: []string{"github.com:443", "192.0.2.10:31583"},
 	}
 	if errs := validateEgress(env, p, h); errs != nil {
 		t.Fatalf("validateEgress() = %v, want nil", errs)

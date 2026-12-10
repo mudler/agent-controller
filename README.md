@@ -30,7 +30,7 @@ All resources are in the API group `agents.mudler.dev/v1alpha1`:
 ## Insecure model endpoints
 
 By default, model endpoints must be `https://` on port 443. For LAN-only
-servers without TLS (e.g. a local LocalAI at `http://192.168.68.227:31583`),
+servers without TLS (e.g. a local LocalAI at `http://192.0.2.10:31583`),
 set `allowInsecureEndpoints: true` on the `default` AgentPolicy:
 
 ```yaml
@@ -41,10 +41,10 @@ metadata:
 spec:
   allowInsecureEndpoints: true
   modelEndpoints:
-    - http://192.168.68.227:31583
+    - http://192.0.2.10:31583
   egress:
     hosts:
-      - 192.168.68.227:31583
+      - 192.0.2.10:31583
 ```
 
 With the flag on, HarnessProfile endpoints may use `http://host:port`. An
