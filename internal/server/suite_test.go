@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mudler/agent-controller/api/v1alpha1"
+	"github.com/mudler/agent-controller/internal/files"
 	"github.com/mudler/agent-controller/internal/testenv"
 )
 
@@ -186,6 +187,10 @@ func newTestServer(t *testing.T) *testServer {
 		HistoryNamespace: ts.history,
 		HarnessVersions:  map[v1alpha1.HarnessKind][]string{v1alpha1.HarnessNib: {"v0.14.2"}, v1alpha1.HarnessClaudeCode: {"2.1.326"}},
 		CreateRunWait:    time.Second,
+	}
+	var err error
+	if ts.store.Files, err = files.Open(t.TempDir(), 1<<30, time.Hour); err != nil {
+		t.Fatalf("opening the file store: %v", err)
 	}
 	ts.srv = httptest.NewServer(NewHandler(ts.store, testTokens(), ts.logs))
 	t.Cleanup(ts.srv.Close)

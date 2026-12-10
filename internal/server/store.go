@@ -22,6 +22,7 @@ import (
 
 	"github.com/mudler/agent-controller/api/v1alpha1"
 	"github.com/mudler/agent-controller/internal/controller"
+	"github.com/mudler/agent-controller/internal/files"
 	"github.com/mudler/agent-controller/internal/policy"
 )
 
@@ -44,6 +45,10 @@ var loginRepoPattern = regexp.MustCompile(`^(\*|[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+
 type Store struct {
 	// PublicURL is the address people use to open the pages, if known.
 	PublicURL string
+	// Files keeps the files that runs return. Nil turns uploads off.
+	Files *files.Store
+	// uploadTimeout overrides defaultUploadTimeout.
+	uploadTimeout time.Duration
 	// C reads and writes the API. It should not be cached, so the server
 	// needs no list or watch beyond what it serves.
 	C                client.Client

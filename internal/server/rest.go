@@ -56,6 +56,7 @@ func newHandler(s *Store, tokens TokenStore, logs LogStreamer, sessions *session
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", authMiddleware(tokens, sessions, v1))
 	mux.Handle("/mcp", NewMCPHandler(s, tokens, logs))
+	mountUpload(mux, s)
 	mountUI(mux)
 	mountSessions(mux, tokens, sessions)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
