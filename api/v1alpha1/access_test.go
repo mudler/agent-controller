@@ -2,6 +2,7 @@ package v1alpha1_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,6 +44,26 @@ func TestAccessCRDRules(t *testing.T) {
 		t.Errorf("empty content = %v, %v", got.Spec.HomeFiles, err)
 	}
 
+	services := validProfile(ns, "services")
+	services.Spec.Services = []string{"box.example.com:8080", "192.0.2.10:80"}
+	withServices := validPolicy(newNamespace(t, c))
+	withServices.Spec.Services = services.Spec.Services
+	for name, obj := range map[string]client.Object{"profile with services": services, "policy with services": withServices} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The fields are kept, not pruned.
+	if err := c.Get(ctx, client.ObjectKeyFromObject(services), got); err != nil || len(got.Spec.Services) != 2 {
+		t.Errorf("services = %v, %v", got.Spec.Services, err)
+	}
+	badService := validProfile(ns, "bad-service")
+	badService.Spec.Services = []string{"http://box.example.com:80"}
+	manyServices := validProfile(ns, "many-services")
+	for i := range 9 {
+		manyServices.Spec.Services = append(manyServices.Spec.Services, fmt.Sprintf("box.example.com:%d", 8000+i))
+	}
+
 	badMode := validProfile(ns, "bad-mode")
 	badMode.Spec.HomeFiles = []v1alpha1.HomeFile{{Path: "a", Mode: "4755", Content: ptr.To("x")}}
 	for name, obj := range map[string]client.Object{
@@ -53,6 +74,8 @@ func TestAccessCRDRules(t *testing.T) {
 		"egressAll on ssh-key":         login(v1alpha1.LoginSpec{Kind: v1alpha1.LoginSSHKey, Destinations: dest, EgressAll: true}),
 		"repos on files":               login(v1alpha1.LoginSpec{Kind: v1alpha1.LoginFiles, Repos: []string{"a/b"}}),
 		"setuid mode":                  badMode,
+		"service with a scheme":        badService,
+		"nine services":                manyServices,
 	} {
 		if err := c.Create(ctx, obj); err == nil {
 			t.Errorf("%s: accepted", name)

@@ -16,6 +16,7 @@ import (
 // Limits of the access fields of a profile.
 const (
 	maxSSHLogins      = 8
+	maxServices       = 8
 	maxHomeFiles      = 32
 	maxHomeFileSize   = 16 * 1024
 	maxHomeFilesSize  = 64 * 1024
@@ -27,6 +28,7 @@ const (
 
 var (
 	destinationPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.-]{0,31})@([a-z0-9.-]{1,253}):([1-9][0-9]{0,4})$`)
+	servicePattern     = regexp.MustCompile(`^([a-z0-9.-]{1,253}):([1-9][0-9]{0,4})$`)
 	// dnsNamePattern needs two labels or more and a last label that starts
 	// with a letter, so short and numeric address forms do not pass.
 	dnsNamePattern  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -59,28 +61,48 @@ func ParseDestination(s string) (Destination, error) {
 	if m == nil {
 		return Destination{}, errors.New("must be user@host:port, with a lowercase host")
 	}
-	port, err := strconv.Atoi(m[3])
-	if err != nil || port > 65535 {
-		return Destination{}, errors.New("port must be between 1 and 65535")
+	port, err := parseHostPort(m[2], m[3])
+	if err != nil {
+		return Destination{}, err
 	}
-	host := m[2]
+	return Destination{User: m[1], Host: m[2], Port: port}, nil
+}
+
+// CheckService checks an exact host:port private service. The host follows
+// the rules of an SSH destination host.
+func CheckService(s string) error {
+	m := servicePattern.FindStringSubmatch(s)
+	if m == nil {
+		return errors.New("must be host:port, with a lowercase host")
+	}
+	_, err := parseHostPort(m[1], m[2])
+	return err
+}
+
+// parseHostPort checks the host and port of an address that a run may reach
+// without HTTPS, and returns the port.
+func parseHostPort(host, portText string) (int, error) {
+	port, err := strconv.Atoi(portText)
+	if err != nil || port > 65535 {
+		return 0, errors.New("port must be between 1 and 65535")
+	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		// The pattern has no ":", so this is an IPv4 address.
 		if addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() ||
 			slices.Contains(metadataAddresses, host) || strings.HasPrefix(host, "0.") || addr.As4()[0] >= 240 {
-			return Destination{}, errors.New("this address is not allowed")
+			return 0, errors.New("this address is not allowed")
 		}
 	} else {
 		if !dnsNamePattern.MatchString(host) || strings.HasPrefix(host[strings.LastIndex(host, ".")+1:], "0x") {
-			return Destination{}, errors.New("host must be a full DNS name or an IPv4 address")
+			return 0, errors.New("host must be a full DNS name or an IPv4 address")
 		}
 		for _, suffix := range []string{".localhost", ".svc", ".cluster.local", ".internal.cluster"} {
 			if strings.HasSuffix(host, suffix) {
-				return Destination{}, errors.New("cluster-internal and local names are not allowed")
+				return 0, errors.New("cluster-internal and local names are not allowed")
 			}
 		}
 	}
-	return Destination{User: m[1], Host: host, Port: port}, nil
+	return port, nil
 }
 
 // reservedHome lists the home paths that the launcher or a harness manages
@@ -143,9 +165,10 @@ func CheckHomePath(path string) error {
 }
 
 // usesAccess reports whether a profile puts a secret into the worker
-// beyond the GitHub and model logins, or changes what it runs with.
+// beyond the GitHub and model logins, changes what it runs with, or opens
+// the private network to it.
 func usesAccess(p *v1alpha1.AgentProfileSpec) bool {
-	return len(p.SSH) > 0 || p.Git != nil || len(p.HomeFiles) > 0
+	return len(p.SSH) > 0 || p.Git != nil || len(p.HomeFiles) > 0 || len(p.Services) > 0
 }
 
 func validateSSH(env Env, p *v1alpha1.AgentProfileSpec, harness *v1alpha1.HarnessProfile) Errors {
@@ -203,6 +226,55 @@ func validateSSH(env Env, p *v1alpha1.AgentProfileSpec, harness *v1alpha1.Harnes
 			}
 		}
 		seen[name] = true
+	}
+	return errs
+}
+
+func validateServices(env Env, p *v1alpha1.AgentProfileSpec, harness *v1alpha1.HarnessProfile) Errors {
+	var errs Errors
+	if len(p.Services) == 0 {
+		return nil
+	}
+	allowed := env.Policy.Spec.Services
+	if len(p.Services) > maxServices {
+		errs.add("services", fmt.Sprintf("must have at most %d entries", maxServices))
+	}
+	if p.Egress.Mode != v1alpha1.EgressAllowlist {
+		errs.add("services", "private services need egress mode allowlist", string(v1alpha1.EgressAllowlist))
+	}
+	// The egress hosts include the host of the model endpoint.
+	var egressHosts, sshHosts []string
+	if harness != nil {
+		egressHosts = RunHosts(p, &harness.Spec)
+	}
+	for _, name := range p.SSH {
+		login, ok := env.Logins[name]
+		if !ok {
+			continue
+		}
+		for _, entry := range login.Spec.Destinations {
+			if d, err := ParseDestination(entry); err == nil {
+				sshHosts = append(sshHosts, d.Authority())
+			}
+		}
+	}
+	for i, entry := range p.Services {
+		field := fmt.Sprintf("services[%d]", i)
+		err := CheckService(entry)
+		switch {
+		case err != nil:
+			errs.add(field, err.Error())
+		case slices.Index(p.Services, entry) < i:
+			errs.add(field, "service listed twice")
+		case len(allowed) == 0:
+			errs.add(field, "the policy allows no private services")
+		case !slices.Contains(allowed, entry):
+			errs.add(field, "not in policy", allowed...)
+		case slices.Contains(egressHosts, entry):
+			errs.add(field, entry+" is already an egress host of this profile")
+		case slices.Contains(sshHosts, entry):
+			errs.add(field, entry+" is already an SSH destination of this profile")
+		}
 	}
 	return errs
 }

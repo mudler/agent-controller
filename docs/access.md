@@ -1,12 +1,13 @@
-# SSH access, git identity and home files
+# SSH access, git identity, home files and private services
 
-Three optional fields of an `AgentProfile` change what a worker has:
+Four optional fields of an `AgentProfile` change what a worker has:
 
 | Field | Gives the worker | Secret part |
 |---|---|---|
 | `ssh` | SSH to named machines, also for git | an `ssh-key` Login |
 | `git` | A commit author and, optionally, commit signing | an `ssh-signing-key` Login |
 | `homeFiles` | Files in its home directory, such as tool settings | a `files` Login |
+| `services` | Plain HTTP to named private services | none |
 
 A profile without them behaves as before.
 
@@ -20,11 +21,11 @@ the git configuration) are for convenience, not a wall.
 
 What does limit it:
 
-- **The network.** A run reaches only the HTTPS hosts of its egress, and the
-  `host:port` of its SSH destinations.
+- **The network.** A run reaches only the HTTPS hosts of its egress, the
+  `host:port` of its SSH destinations and its private services.
 - **The machine.** Use a dedicated key for a restricted user, and limit it in
   [`authorized_keys`](#restrict-the-key-on-the-machine). Never use your own key.
-- **Your approval.** A profile with one of the three fields does not run until
+- **Your approval.** A profile with one of the four fields does not run until
   the owner approves what they reviewed. Any later change removes the approval.
 
 Approving such a profile lets **anyone who can start a run of it** use that
@@ -224,6 +225,42 @@ and `rules/` are allowed.
 with hooks, or a tool setting that names a command. agent-controller does not
 try to detect them. **Your review of the content is the control.**
 
+## Private services
+
+A run can reach named services on your network over plain HTTP, such as a job
+system or a cache. The policy lists what is allowed:
+
+```yaml
+spec:
+  services:
+    - box.example.com:8080
+    - 192.0.2.10:80
+```
+
+A profile names the ones it needs:
+
+```yaml
+spec:
+  services: [box.example.com:8080]
+  egress:
+    mode: allowlist   # services need allowlist mode
+```
+
+Rules:
+
+- An entry is exact: `host:port`. The host follows the rules of an
+  [SSH destination](#2-create-the-login-owner): a full DNS name or an IPv4
+  address. Loopback, link-local, multicast, reserved, metadata and
+  cluster-internal names are refused. Private addresses are allowed.
+- The policy must list the entry, and a profile has at most 8.
+- An entry cannot also be an egress host of the profile, the model endpoint or
+  an SSH destination.
+- The traffic is **not encrypted**, and agent-controller gives the run no
+  credential for the service. Give a token that the service needs with a
+  [`files` Login](#home-files).
+- The worker can send any request that the service accepts, with any data it
+  has. List only services where that is acceptable.
+
 ## Approve a profile
 
 A new profile does not run until the owner approves it.
@@ -235,8 +272,8 @@ Open the worker, or the link that an agent gives you
 The page shows:
 
 - what changed since the last approval;
-- everything an approval allows, in words: repository, network, SSH, signing,
-  secret files, limits and schedule;
+- everything an approval allows, in words: repository, network, SSH, private
+  services, signing, secret files, limits and schedule;
 - the prompt, the model setup and each home file with its content (secret files
   by name only).
 
@@ -255,12 +292,13 @@ the server with `--public-url=https://agent-controller.example.com` to make it a
 full address; without the flag it is the path only. Check the address of a link
 before you type your token into a page.
 
-For a profile with `ssh`, `git` or `homeFiles`, **any change removes the
+For a profile with `ssh`, `git`, `homeFiles` or `services`, **any change removes the
 approval**: see [What removes an approval](#what-removes-an-approval).
 
 ### With the API
 
-A profile with `ssh`, `git` or `homeFiles` needs the digest of a review. The
+A profile with `ssh`, `git`, `homeFiles` or `services` needs the digest of a
+review. The
 review shows the whole profile with the content of each inline file, and the
 Logins with their destinations, never a value:
 
@@ -277,11 +315,12 @@ the server refuses and you review again.
 
 ### What removes an approval
 
-For a profile with `ssh`, `git` or `homeFiles`, an approval holds for exactly
+For a profile with `ssh`, `git`, `homeFiles` or `services`, an approval holds for exactly
 the version that the owner reviewed. It is lost on any change of:
 
 - the profile: prompt, budget, schedule (also suspending or resuming it),
-  resources, parallel runs, memory, repository, logins, egress, home files;
+  resources, parallel runs, memory, repository, logins, egress, home files,
+  private services;
 - its harness profile: harness, version, model, endpoint, login or settings;
 - a Login it uses: its kind, destinations, `allowSigning` or `egressAll`, or
   the Login deleted and created again. A rotation of the value keeps it.
@@ -290,7 +329,7 @@ The controller checks this each time it starts a run, so a direct edit of an
 object counts too. An edit that is exactly reverted gives the approved version
 again.
 
-For a profile without the three fields, only the repository, GitHub login,
+For a profile without the four fields, only the repository, GitHub login,
 egress and harness settings other than the model remove the approval.
 
 An approval does not limit the **task** of a run: anyone with `runs:write` can
@@ -361,10 +400,13 @@ these optional keys, with Login names only, never a secret value:
   "git": {"name": "Example Bot", "email": "bot@example.com",
           "signingKey": {"name": "bot-signing", "kind": "ssh-signing-key"}},
   "homeFiles": [{"path": ".toolrc", "mode": "0600", "content": "..."},
-                {"path": ".tool-token", "mode": "0600", "login": "mytool-token"}]
+                {"path": ".tool-token", "mode": "0600", "login": "mytool-token"}],
+  "services": ["192.0.2.10:80", "box.example.com:8080"]
 }
 ```
 
 A launcher must check them again against the policy and the Logins before it
 reads a Secret, and do what [In the sandbox](#in-the-sandbox) and
-[Home files](#home-files) say.
+[Home files](#home-files) say. For `services`, it must resolve each host once,
+refuse an address that the rules of [Private services](#private-services) or
+the cluster forbid, and open only those addresses and ports to the run proxy.

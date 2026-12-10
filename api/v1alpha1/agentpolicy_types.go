@@ -38,6 +38,12 @@ type AgentPolicySpec struct {
 	// can use an ssh-key login.
 	// +optional
 	SSH *PolicySSH `json:"ssh,omitempty"`
+	// Services lists the exact host:port private plain-HTTP services that
+	// profiles may reach. Without it, no profile can have services.
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9.-]+:[0-9]{1,5}$`
+	// +listType=set
+	// +optional
+	Services []string `json:"services,omitempty"`
 }
 
 // PolicySSH is the ceiling for SSH destinations.

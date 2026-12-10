@@ -172,10 +172,10 @@ Credentials are `Login` objects. Many profiles and parallel runs can share
 one Login. Create and rotate them in the web UI, with the REST API or with
 kubectl. See [docs/logins.md](docs/logins.md). If a first run fails, see [docs/first-run.md](docs/first-run.md).
 
-## SSH, git identity and home files
+## SSH, git identity, home files and private services
 
 A profile can reach named machines over SSH, commit with its own identity and
-signing key, and get files in its home. The owner approves each such profile,
+signing key, get files in its home, and reach private plain-HTTP services. The owner approves each such profile,
 and SSH is off until the policy allows the destinations. Code that the worker
 runs can use whatever you give it. See [docs/access.md](docs/access.md).
 

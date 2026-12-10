@@ -145,3 +145,29 @@ func TestReviewNamesAllRepositories(t *testing.T) {
 		t.Errorf("settings = %+v", got)
 	}
 }
+
+// A profile that an agent creates with private services waits for the owner,
+// who sees the services and what changed.
+func TestReviewShowsPrivateServices(t *testing.T) {
+	ts := newTestServer(t)
+	ts.editPolicy(func(s *policySpec) { s.Services = []string{"box.example.com:8080", "192.0.2.10:80"} })
+	spec := testProfileSpec()
+	spec.Services = []string{"box.example.com:8080"}
+	agent := ts.mcpSession("agent-token")
+	ts.mustCall(agent, "create_profile", map[string]any{"name": "p", "spec": spec})
+
+	first := ts.review("p")
+	if first.Approved || !slices.Equal(first.Spec.Services, spec.Services) || len(first.Problems) != 0 {
+		t.Fatalf("new profile: %+v", first)
+	}
+	ts.mustDo(http.MethodPost, "/v1/profiles/p/validate", "owner-token", nil, 422)
+	ts.mustDo(http.MethodPost, "/v1/profiles/p/validate", "owner-token", map[string]any{"digest": first.Digest}, 200)
+
+	spec.Services = []string{"box.example.com:8080", "192.0.2.10:80"}
+	ts.mustCall(agent, "update_profile", map[string]any{"name": "p", "spec": spec})
+	got := ts.review("p")
+	want := []Change{{Field: "Private services", Before: "box.example.com:8080", After: "box.example.com:8080\n192.0.2.10:80"}}
+	if got.Approved || !slices.Equal(got.Changes, want) {
+		t.Errorf("after a change: %v %+v", got.Approved, got.Changes)
+	}
+}

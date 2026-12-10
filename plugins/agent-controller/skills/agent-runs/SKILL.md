@@ -92,7 +92,8 @@ the worker, and any code it runs, more power.
   "homeFiles": [
     {"path": ".config/mytool/config.toml", "mode": "0644", "content": "<non-secret text>"},
     {"path": ".config/mytool/token", "login": "<name of a files login>"}
-  ]
+  ],
+  "services": ["<host:port of a private HTTP service>"]
 }
 ```
 
@@ -105,6 +106,8 @@ the worker, and any code it runs, more power.
   settings are managed and refused. `content` is stored and shown as text, so
   it must hold no secret; a secret needs a `files` login that the owner makes.
   A file adds no network access: list the host in `egress.extraHosts`.
+- `services`: private plain-HTTP services. The policy must list each
+  `host:port`, and the egress mode must be `allowlist`.
 
 ## 3. Start a run
 

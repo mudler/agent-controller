@@ -202,7 +202,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
 			return t.linked(s.GetProfile(ctx, identityOf(req), in.Name))
 		})
-	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run: give the person the reviewURL of the result. Optional fields: ssh (names of ssh-key logins), git (name, email, signingKey) and homeFiles (path relative to the home, mode, and content or the name of a files login). Never put a secret in content."),
+	mcp.AddTool(srv, tool("create_profile", "Create an agent profile. New profiles need the owner's validation before they run: give the person the reviewURL of the result. Optional fields: ssh (names of ssh-key logins), git (name, email, signingKey), homeFiles (path relative to the home, mode, and content or the name of a files login) and services (private plain-HTTP host:port entries that the policy lists). Never put a secret in content."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -214,7 +214,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			return t.linked(s.CreateProfile(ctx, id, in.Name, spec))
 		})
-	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress, harness, ssh, git or homeFiles clears validation. For a profile with ssh, git or homeFiles every change clears it, also the prompt, budget or schedule. Give the person the reviewURL of the result."),
+	mcp.AddTool(srv, tool("update_profile", "Replace the spec of an agent profile. Changing repos, github, egress, harness, ssh, git, homeFiles or services clears validation. For a profile with ssh, git, homeFiles or services every change clears it, also the prompt, budget or schedule. Give the person the reviewURL of the result."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {
@@ -226,7 +226,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			return t.linked(s.UpdateProfile(ctx, id, in.Name, spec))
 		})
-	mcp.AddTool(srv, tool("suspend_profile", "Suspend or resume the schedule of an agent profile. For a profile with ssh, git or homeFiles this clears validation."),
+	mcp.AddTool(srv, tool("suspend_profile", "Suspend or resume the schedule of an agent profile. For a profile with ssh, git, homeFiles or services this clears validation."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in suspendInput) (*mcp.CallToolResult, any, error) {
 			return t.linked(s.SuspendProfile(ctx, identityOf(req), in.Name, in.Suspend))
 		})
@@ -261,7 +261,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 			}
 			return result(s.CreateHarness(ctx, id, in.Name, spec))
 		})
-	mcp.AddTool(srv, tool("update_harness", "Replace the spec of a harness profile. Changing harness, version, endpoint, login or config clears validation of the profiles that use it; a model change alone does so only for profiles with ssh, git or homeFiles."),
+	mcp.AddTool(srv, tool("update_harness", "Replace the spec of a harness profile. Changing harness, version, endpoint, login or config clears validation of the profiles that use it; a model change alone does so only for profiles with ssh, git, homeFiles or services."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {

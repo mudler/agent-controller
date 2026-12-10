@@ -164,6 +164,7 @@ func settings(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec, logi
 		{"Network mode", string(p.Egress.Mode)},
 		{"Extra hosts", strings.Join(p.Egress.ExtraHosts, "\n")},
 		{"SSH logins", strings.Join(p.SSH, "\n")},
+		{"Private services", strings.Join(p.Services, "\n")},
 	}
 	author, signing := "launcher default", "off"
 	if p.Git != nil {

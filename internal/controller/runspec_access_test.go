@@ -71,9 +71,42 @@ func TestResolveWithoutAccessIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"ssh"`, `"git"`, `"homeFiles"`} {
+	for _, key := range []string{`"ssh"`, `"git"`, `"homeFiles"`, `"services"`} {
 		if bytes.Contains(got, []byte(key)) {
 			t.Errorf("resolved run has %s", key)
+		}
+	}
+}
+
+func TestResolveServices(t *testing.T) {
+	prof := exampleProfile()
+	prof.Spec.Services = []string{"box.example.com:8080", "192.0.2.10:80"}
+	gh, model := exampleLogins()
+	spec, err := Resolve(exampleConfig(), exampleRun(), prof, exampleHarness(), gh, model, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := spec.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"kind": "ResolvedRunWithAccess"`,
+		`"services": [
+    "192.0.2.10:80",
+    "box.example.com:8080"
+  ]`,
+	} {
+		if !bytes.Contains(got, []byte(want)) {
+			t.Errorf("resolved run lacks %s:\n%s", want, got)
+		}
+	}
+	if prof.Spec.Services[0] != "box.example.com:8080" {
+		t.Error("Resolve reordered the profile")
+	}
+	for _, h := range spec.Egress.Hosts {
+		if h == "box.example.com:8080" || h == "192.0.2.10:80" {
+			t.Error("a service is in the egress hosts")
 		}
 	}
 }

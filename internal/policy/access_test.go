@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -280,5 +282,132 @@ func TestBindingCoversTheLogins(t *testing.T) {
 func TestPlainProfileHasNoPrivilegedHash(t *testing.T) {
 	if got := PrivilegedHash(accessEnv(), testProfile()); got != "" {
 		t.Errorf("hash = %q", got)
+	}
+}
+
+const (
+	boxService  = "box.example.com:8080"
+	addrService = "192.0.2.10:80"
+)
+
+func serviceEnv() Env {
+	env := accessEnv()
+	env.Policy.Spec.Services = []string{boxService, addrService}
+	return env
+}
+
+func serviceProfile() *v1alpha1.AgentProfileSpec {
+	p := testProfile()
+	p.Services = []string{boxService, addrService}
+	return p
+}
+
+func TestValidateServices(t *testing.T) {
+	if errs := ValidateProfile(serviceEnv(), serviceProfile()); errs != nil {
+		t.Fatalf("valid profile: %v", errs)
+	}
+	// listed puts the entry in the policy and the profile, so that only the
+	// entry itself can be wrong.
+	listed := func(entry string) func(*Env, *v1alpha1.AgentProfileSpec) {
+		return func(e *Env, p *v1alpha1.AgentProfileSpec) {
+			e.Policy.Spec.Services = []string{entry}
+			p.Services = []string{entry}
+		}
+	}
+	cases := map[string]struct {
+		field, reason string
+		edit          func(*Env, *v1alpha1.AgentProfileSpec)
+	}{
+		"policy without services": {"services[0]", "allows no private services",
+			func(e *Env, _ *v1alpha1.AgentProfileSpec) { e.Policy.Spec.Services = nil }},
+		"not in policy": {"services[0]", "not in policy",
+			func(_ *Env, p *v1alpha1.AgentProfileSpec) { p.Services = []string{"box.example.com:8081"} }},
+		"no port":          {"services[0]", "host:port", listed("box.example.com")},
+		"with a user":      {"services[0]", "host:port", listed("ci@box.example.com:80")},
+		"with a scheme":    {"services[0]", "host:port", listed("http://box.example.com:80")},
+		"port too high":    {"services[0]", "port", listed("box.example.com:70000")},
+		"short name":       {"services[0]", "full DNS name", listed("box:80")},
+		"loopback":         {"services[0]", "not allowed", listed("127.0.0.1:80")},
+		"metadata":         {"services[0]", "not allowed", listed("169.254.169.254:80")},
+		"unspecified":      {"services[0]", "not allowed", listed("0.0.0.0:80")},
+		"multicast":        {"services[0]", "not allowed", listed("224.0.0.1:80")},
+		"reserved":         {"services[0]", "not allowed", listed("240.0.0.1:80")},
+		"cluster internal": {"services[0]", "not allowed", listed("x.svc:80")},
+		"duplicate": {"services[1]", "twice",
+			func(_ *Env, p *v1alpha1.AgentProfileSpec) { p.Services = []string{boxService, boxService} }},
+		"egress all": {"services", "allowlist", func(_ *Env, p *v1alpha1.AgentProfileSpec) {
+			p.GitHub = "gh-all"
+			p.Egress = v1alpha1.ProfileEgress{Mode: v1alpha1.EgressAll}
+		}},
+		"extra host": {"services[0]", "egress host", func(e *Env, p *v1alpha1.AgentProfileSpec) {
+			e.Policy.Spec.AllowInsecureEndpoints = true
+			e.Policy.Spec.Egress.Hosts = append(e.Policy.Spec.Egress.Hosts, boxService)
+			p.Egress.ExtraHosts = append(p.Egress.ExtraHosts, boxService)
+		}},
+		"plain model endpoint": {"services[0]", "egress host", func(e *Env, _ *v1alpha1.AgentProfileSpec) {
+			e.Policy.Spec.AllowInsecureEndpoints = true
+			e.Policy.Spec.ModelEndpoints = append(e.Policy.Spec.ModelEndpoints, "http://"+boxService)
+			e.Policy.Spec.Egress.Hosts = append(e.Policy.Spec.Egress.Hosts, boxService)
+			e.Harnesses["nib-default"].Spec.Endpoint = "http://" + boxService
+		}},
+		"ssh destination": {"services[0]", "SSH destination", func(e *Env, p *v1alpha1.AgentProfileSpec) {
+			listed("build.example.com:22")(e, p)
+			p.SSH = []string{"box"}
+		}},
+		"too many": {"services", "at most 8", func(e *Env, p *v1alpha1.AgentProfileSpec) {
+			p.Services = nil
+			for i := range 9 {
+				p.Services = append(p.Services, fmt.Sprintf("box.example.com:%d", 8000+i))
+			}
+			e.Policy.Spec.Services = p.Services
+		}},
+	}
+	for name, tc := range cases {
+		env, p := serviceEnv(), serviceProfile()
+		tc.edit(&env, p)
+		errs := ValidateProfile(env, p)
+		found := false
+		for _, e := range errs {
+			found = found || e.Field == tc.field && strings.Contains(e.Reason, tc.reason)
+		}
+		if !found {
+			t.Errorf("%s: want %q on %s, got %v", name, tc.reason, tc.field, errs)
+		}
+	}
+}
+
+func TestServicesAreAccess(t *testing.T) {
+	env := serviceEnv()
+	if !UsesAccess(serviceProfile()) || !NeedsReview(serviceProfile()) {
+		t.Error("services are not access")
+	}
+	edits := map[string]func(*v1alpha1.AgentProfileSpec){
+		"added":   func(p *v1alpha1.AgentProfileSpec) { p.Services = append(p.Services, "box.example.com:9090") },
+		"changed": func(p *v1alpha1.AgentProfileSpec) { p.Services[0] = "box.example.com:9090" },
+		"removed": func(p *v1alpha1.AgentProfileSpec) { p.Services = p.Services[:1] },
+		"dropped": func(p *v1alpha1.AgentProfileSpec) { p.Services = nil },
+		"prompt":  func(p *v1alpha1.AgentProfileSpec) { p.Prompt = "other" },
+	}
+	for name, edit := range edits {
+		old, updated := serviceProfile(), serviceProfile()
+		edit(updated)
+		if !NeedsRevalidation(old, updated) {
+			t.Errorf("%s: no revalidation", name)
+		}
+		if PrivilegedHash(env, old) == PrivilegedHash(env, updated) {
+			t.Errorf("%s: same hash", name)
+		}
+	}
+	plain := testProfile()
+	if !NeedsRevalidation(plain, serviceProfile()) || PrivilegedHash(env, serviceProfile()) == "" {
+		t.Error("first services need no approval")
+	}
+}
+
+// A service is not an HTTPS egress host: it has its own list.
+func TestServicesDoNotWidenEgress(t *testing.T) {
+	h := &serviceEnv().Harnesses["nib-default"].Spec
+	if a, b := RunHosts(testProfile(), h), RunHosts(serviceProfile(), h); !slices.Equal(a, b) {
+		t.Errorf("hosts changed: %v != %v", a, b)
 	}
 }

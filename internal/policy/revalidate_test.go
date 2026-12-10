@@ -60,6 +60,7 @@ func TestNeedsRevalidationWithAccess(t *testing.T) {
 		"maxParallel": func(p *v1alpha1.AgentProfileSpec) { p.MaxParallel = 1 },
 		"memory":      func(p *v1alpha1.AgentProfileSpec) { p.Memory = v1alpha1.MemoryDisabled },
 		"drop access": func(p *v1alpha1.AgentProfileSpec) { p.SSH = nil },
+		"services":    func(p *v1alpha1.AgentProfileSpec) { p.Services = []string{"box.example.com:8080"} },
 	}
 	for name, change := range changes {
 		t.Run(name, func(t *testing.T) {

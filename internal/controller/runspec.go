@@ -36,9 +36,9 @@ type Config struct {
 	RetainPerProfile int
 }
 
-// Kinds of a resolved run. A run with SSH logins, a git identity or home
-// files has its own kind, so that a launcher that does not know these keys
-// refuses the run instead of starting it without them.
+// Kinds of a resolved run. A run with SSH logins, a git identity, home files
+// or private services has its own kind, so that a launcher that does not know
+// these keys refuses the run instead of starting it without them.
 const (
 	RunKind           = "ResolvedRun"
 	RunKindWithAccess = "ResolvedRunWithAccess"
@@ -68,6 +68,8 @@ type RunSpec struct {
 	SSH       []RunSpecSSH      `json:"ssh,omitempty"`
 	Git       *RunSpecGit       `json:"git,omitempty"`
 	HomeFiles []RunSpecHomeFile `json:"homeFiles,omitempty"`
+	// Services are the private host:port services of the run, sorted.
+	Services []string `json:"services,omitempty"`
 }
 
 // RunSpecSSH names an ssh-key Login and its destinations. It never holds a
@@ -96,9 +98,10 @@ type RunSpecHomeFile struct {
 // DefaultHomeFileMode is the mode of a home file that sets none.
 const DefaultHomeFileMode = "0600"
 
-// resolveAccess adds the SSH logins, git identity and home files of a
-// profile to the resolved run.
+// resolveAccess adds the SSH logins, git identity, home files and private
+// services of a profile to the resolved run.
 func resolveAccess(spec *RunSpec, p *v1alpha1.AgentProfileSpec, logins map[string]*v1alpha1.Login) error {
+	spec.Services = slices.Sorted(slices.Values(p.Services))
 	for _, name := range p.SSH {
 		l, ok := logins[name]
 		if !ok || l.Spec.Kind != v1alpha1.LoginSSHKey {
@@ -283,7 +286,7 @@ func Resolve(
 	if err := resolveAccess(spec, &prof.Spec, logins); err != nil {
 		return nil, err
 	}
-	if len(spec.SSH) > 0 || spec.Git != nil || len(spec.HomeFiles) > 0 {
+	if len(spec.SSH) > 0 || spec.Git != nil || len(spec.HomeFiles) > 0 || len(spec.Services) > 0 {
 		spec.Kind = RunKindWithAccess
 	}
 	return spec, nil

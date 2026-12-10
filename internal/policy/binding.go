@@ -90,7 +90,7 @@ func digest(v any) string {
 }
 
 // PrivilegedHash is the approval hash of a profile with access: an SSH
-// login, a git identity or home files. It covers everything that decides what
+// login, a git identity, home files or private services. It covers everything that decides what
 // runs, how often, with which model and endpoint, and what a run can reach:
 // the whole spec, every field of the harness profile and the settings of every
 // login. Any such change drops the approval, also a direct object edit. A

@@ -136,6 +136,7 @@ func ValidateProfile(env Env, p *v1alpha1.AgentProfileSpec) Errors {
 	errs = append(errs, validateSSH(env, p, harness)...)
 	errs = append(errs, validateGit(env, p)...)
 	errs = append(errs, validateHomeFiles(env, p)...)
+	errs = append(errs, validateServices(env, p, harness)...)
 	errs = append(errs, validateBudget(pol, p)...)
 	errs = append(errs, validateResources(pol, p)...)
 

@@ -106,3 +106,27 @@ func TestValidationCurrent(t *testing.T) {
 		})
 	}
 }
+
+func TestServicesChangeDropsTheBinding(t *testing.T) {
+	env := testEnv()
+	env.Harnesses["nib-default"].UID = "h-1"
+	env.Logins["gh-example"].UID = "gh-1"
+	for name, change := range map[string]func(p *v1alpha1.AgentProfileSpec){
+		"added":   func(p *v1alpha1.AgentProfileSpec) { p.Services = append(p.Services, "192.0.2.10:80") },
+		"changed": func(p *v1alpha1.AgentProfileSpec) { p.Services = []string{"192.0.2.10:80"} },
+		"removed": func(p *v1alpha1.AgentProfileSpec) { p.Services = nil },
+		"prompt":  func(p *v1alpha1.AgentProfileSpec) { p.Prompt = "other" },
+	} {
+		p := &v1alpha1.AgentProfile{Spec: *testProfile()}
+		p.Spec.Services = []string{"box.example.com:8080"}
+		p.Spec.Validated = true
+		p.Status.ValidatedFor = BindingFor(env, env.Harnesses["nib-default"], env.Logins["gh-example"], &p.Spec)
+		if !ValidationCurrent(env, p) {
+			t.Fatalf("%s: not current right after the approval", name)
+		}
+		change(&p.Spec)
+		if ValidationCurrent(env, p) {
+			t.Errorf("%s: the approval survived the change", name)
+		}
+	}
+}

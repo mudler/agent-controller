@@ -235,6 +235,16 @@ spec:
                 required:
                 - cron
                 type: object
+              services:
+                description: |-
+                  Services lists the host:port private plain-HTTP services that a run
+                  can reach. Each must be in the policy.
+                items:
+                  pattern: ^[a-z0-9.-]+:[0-9]{1,5}$
+                  type: string
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: set
               ssh:
                 description: SSH names Logins of kind ssh-key. A run can reach their
                   destinations.
@@ -354,10 +364,10 @@ spec:
                     type: string
                   privilegedHash:
                     description: |-
-                      PrivilegedHash is set for a profile with SSH logins, a git identity or
-                      home files. It covers the whole spec, the harness profile with its
+                      PrivilegedHash is set for a profile with SSH logins, a git identity,
+                      home files or private services. It covers the whole spec, the harness profile with its
                       model, and the settings of the logins, so any change drops the
-                      approval. It is empty for a profile that has none of the three.
+                      approval. It is empty for a profile that has none of the four.
                     type: string
                 required:
                 - githubLoginUID
