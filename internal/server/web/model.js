@@ -302,12 +302,12 @@ export function policyLines(policy, harness, spec) {
   return ['# In the AgentPolicy "default", in Git. It applies to every worker.', ...out].join("\n");
 }
 
-export const usesAccess = (spec) => Boolean((spec.ssh && spec.ssh.length) || spec.git || (spec.homeFiles && spec.homeFiles.length));
+export const usesAccess = (spec) => Boolean((spec.ssh && spec.ssh.length) || spec.git || (spec.homeFiles && spec.homeFiles.length) || (spec.services && spec.services.length));
 
 // persistence says when an approval ends, which depends on the access.
 export function persistence(spec) {
   return usesAccess(spec)
-    ? "This worker has SSH, git identity or home file access, so the approval holds for exactly this version: any change pauses it."
+    ? "This worker has SSH, git identity, home file or private service access, so the approval holds for exactly this version: any change pauses it."
     : "A later change of the instructions, model, limits or schedule keeps the approval. A change of the repository, logins, network or model setup pauses it until you approve again.";
 }
 
@@ -383,7 +383,7 @@ export function parallelHelp(policy, current) {
 }
 
 // approvalKept mirrors the server: what a save does to an approval. A
-// worker with SSH, a git identity or home files is approved as exactly one
+// worker with SSH, a git identity, home files or private services is approved as exactly one
 // version, so every change ends it. A worker without that access loses it
 // only for a new repository, GitHub login, network or model setup.
 // A limit such as the number of runs at the same time is not a permission.
@@ -397,7 +397,7 @@ export function saveEffect(before, after) {
   if (usesAccess(before) || usesAccess(after)) {
     return { changed, pauses: true, access: true };
   }
-  const pauses = ["repos", "github", "egress", "harness", "ssh", "git", "homeFiles"].some((k) => !same(before[k], after[k]));
+  const pauses = ["repos", "github", "egress", "harness", "ssh", "git", "homeFiles", "services"].some((k) => !same(before[k], after[k]));
   const onlyParallel = same({ ...strip(before), maxParallel: 0 }, { ...strip(after), maxParallel: 0 });
   return { changed, pauses, access: false, onlyParallel };
 }

@@ -11,7 +11,7 @@ const WORDS = {
   "Repository": "Repository", "GitHub login": "GitHub login", "Harness profile": "Model setup", "Harness": "Agent program",
   "Model": "Model", "Model endpoint": "Model address", "Model login": "Model login", "Harness settings": "Agent settings",
   "Prompt": "Standing instructions", "Network mode": "Network mode", "Extra hosts": "Reach on the network",
-  "SSH logins": "SSH logins", "Git author": "Git author", "Commit signing": "Commit signing", "Session budget": "Time and steps per run",
+  "SSH logins": "SSH logins", "Private services": "Private services", "Git author": "Git author", "Commit signing": "Commit signing", "Session budget": "Time and steps per run",
   "Resources": "CPU, memory and disk", "Schedule": "Schedule", "Parallel runs": "Runs at once", "Memory between runs": "Memory between runs",
 };
 
@@ -137,6 +137,7 @@ function usesCard(me, data, worker, review) {
       ["Model", [inline(modelName(harness)), harness && [", ", quoted(harness.spec.login)]]],
       ["Network", inline(network)],
       spec.ssh && ["SSH", inline(spec.ssh.join(", "))],
+      spec.services && ["Private services", inline(spec.services.join(", "))],
       spec.schedule && ["Schedule", inline(cronText(spec.schedule))],
       ["Approved", approval ? ["by ", approval.by === me ? "you" : inline(approval.by), ", " + day(approval.at)] : review.approved ? "yes" : "no"],
     ]),
@@ -290,14 +291,14 @@ function settingsTab(ctx, data, worker) {
       }
     } else if (effect.pauses && effect.access) {
       out.push(callout("warn", "warning", h("strong", null, "Saving pauses approval."), " ", inline(worker.name),
-        " has SSH, a git identity or home files, so any change needs your approval again. Until you approve, new runs wait" + (spec.schedule ? " and the schedule is skipped" : "") + "."));
+        " has SSH, a git identity, home files or private services, so any change needs your approval again. Until you approve, new runs wait" + (spec.schedule ? " and the schedule is skipped" : "") + "."));
     } else if (effect.pauses) {
       out.push(callout("warn", "warning", h("strong", null, "Saving pauses approval."),
         " A new model setup needs your approval again. Until you approve, new runs wait" + (spec.schedule ? " and the schedule is skipped" : "") + "."));
     } else if (effect.changed) {
       out.push(callout("info", "info", h("strong", null, "Saving keeps the approval."), " ",
-        effect.onlyParallel ? "This worker has no SSH, git identity or home files, so the number of runs does not need a new approval."
-          : "This worker has no SSH, git identity or home files, and nothing you changed needs a new approval."));
+        effect.onlyParallel ? "This worker has no SSH, git identity, home files or private services, so the number of runs does not need a new approval."
+          : "This worker has no SSH, git identity, home files or private services, and nothing you changed needs a new approval."));
     }
     notice.replaceChildren(...out);
     save.querySelector("span").textContent = worker.approved && effect.pauses ? "Save and review" : "Save";
@@ -418,7 +419,7 @@ export function permissions(spec, harness, logins, hosts) {
   if (spec.egress.mode === "all") {
     item("warning", "Send data to ANY public HTTPS address", "Open internet: any host on port 443.");
   } else {
-    item("shield", "Reach only these addresses", inline((hosts || []).join(", ") || "none"), ". Nothing else on the internet or your network.");
+    item("shield", "Reach only these addresses", inline((hosts || []).join(", ") || "none"), ". Nothing else on the internet or your network" + ((spec.services || []).length ? ", except the private services below." : "."));
   }
   const destinations = [];
   for (const name of spec.ssh || []) {
@@ -427,6 +428,11 @@ export function permissions(spec, harness, logins, hosts) {
   }
   if (destinations.length) {
     item("key", "Log in to machines over SSH and run any command the account allows", inline(destinations.join("; ")));
+  }
+  const services = spec.services || [];
+  if (services.length) {
+    item("warning", "Send plain HTTP requests to private services", inline(services.join(", ")),
+      ". The traffic is not encrypted. The worker can send any request that a service accepts.");
   }
   const signing = spec.git && spec.git.signingKey;
   if (spec.git) {
@@ -517,7 +523,7 @@ function changeValue(change, side) {
   if (!value) {
     return h("span", { class: "muted" }, side === "before" ? "not set" : "removed");
   }
-  if (change.field === "Extra hosts" || change.field === "SSH logins") {
+  if (["Extra hosts", "SSH logins", "Private services"].includes(change.field)) {
     return side === "after" ? listDiff(change.before, value) : inline(value.split("\n").join(", "));
   }
   if (change.field === "Prompt" || change.field === "Harness settings" || value.includes("\n") || value.length > 80) {
@@ -551,7 +557,8 @@ export async function approveView(ctx) {
   const all = disclosure("list", "Everything it will be allowed to do",
     [inline(repo.slug), " with ", quoted(spec.github), " · ", inline(modelName(review.harness)), " · ",
       spec.egress.mode === "all" ? "open internet" : plural((review.hosts || []).length, "address").replace("addresss", "addresses"), " · ",
-      spec.schedule ? inline(cronText(spec.schedule).toLowerCase()) : "when started", " · ", spec.ssh && spec.ssh.length ? "SSH" : "no SSH"],
+      spec.schedule ? inline(cronText(spec.schedule).toLowerCase()) : "when started", " · ", spec.ssh && spec.ssh.length ? "SSH" : "no SSH",
+      spec.services && spec.services.length ? " · private services" : ""],
     everything(review), { open: !changed });
 
   const message = h("div", { role: "status" });
