@@ -22,7 +22,7 @@ func TestParseControllerFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Namespace != "agents" || cfg.LoginsNamespace != "agent-logins" || cfg.MemoryClaimTemplate != "%s-memory" ||
-		cfg.ProxyIdleSeconds != 600 || cfg.RetainPerProfile != 200 || cfg.LauncherLockTemplate != "" {
+		cfg.ProxyIdleSeconds != 600 || cfg.RetainPerProfile != 200 || cfg.LauncherLockTemplate != "" || cfg.UploadURL != "" {
 		t.Errorf("defaults = %+v", cfg)
 	}
 	if !slices.Equal(cfg.HarnessVersions[v1alpha1.HarnessNib], []string{"v0.14.2", "v0.15.0"}) ||
@@ -31,6 +31,28 @@ func TestParseControllerFlags(t *testing.T) {
 	}
 	if opts.LeaderElect || opts.HealthProbeBindAddress != ":8081" {
 		t.Errorf("options = %+v", opts)
+	}
+}
+
+func TestParseControllerFlagsUploadURL(t *testing.T) {
+	for _, url := range []string{"http://controller:8080", "https://controller.example.com", "http://[::1]:8080"} {
+		cfg, _, err := ParseControllerFlags([]string{"--harness-versions=nib=1", "--upload-url=" + url})
+		if err != nil || cfg.UploadURL != url {
+			t.Errorf("--upload-url=%s: UploadURL = %q, error = %v", url, cfg.UploadURL, err)
+		}
+	}
+	bad := []string{
+		"controller:8080", "controller", "ftp://controller", "http://", "http://:8080",
+		"http://controller/", "http://controller/upload", "http://controller?a=1", "http://controller?",
+		"http://controller#a", "http://user:secret@controller", "http://con troller",
+	}
+	for _, url := range bad {
+		_, _, err := ParseControllerFlags([]string{"--harness-versions=nib=1", "--upload-url=" + url})
+		if err == nil {
+			t.Errorf("--upload-url=%s: want error", url)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("error repeats the password: %v", err)
+		}
 	}
 }
 

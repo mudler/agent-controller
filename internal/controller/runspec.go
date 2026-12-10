@@ -34,6 +34,9 @@ type Config struct {
 	HarnessVersions      map[v1alpha1.HarnessKind][]string
 	// RetainPerProfile is how many finished runs to keep per profile.
 	RetainPerProfile int
+	// UploadURL is the server address where launchers upload the files of
+	// their run. Empty turns uploads off.
+	UploadURL string
 }
 
 // Kinds of a resolved run. A run with SSH logins, a git identity, home files

@@ -208,8 +208,8 @@ func (r *QueueReconciler) snapshot(ctx context.Context) (admission.Snapshot, map
 	return snap, runs, nil
 }
 
-// admit starts one run: memory claim and lock, finalizer, resolved run
-// ConfigMap, launcher Job, then status Starting. Every create that finds
+// admit starts one run: memory claim and lock, finalizer and upload token
+// hash, resolved run ConfigMap, launcher Job, then status Starting. Every create that finds
 // the object already there counts as done, so admit can repeat after a
 // restart.
 func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) error {
@@ -250,16 +250,32 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 		}
 	}
 
-	if controllerutil.AddFinalizer(run, FinalizerCleanup) {
+	changed := controllerutil.AddFinalizer(run, FinalizerCleanup)
+	var token string
+	var fresh bool
+	if r.Cfg.UploadURL != "" {
+		if token, fresh, err = r.uploadToken(ctx, run); err != nil {
+			return err
+		}
+		// The hash is saved before the Job exists, so the server knows the
+		// token as soon as a launcher can send it.
+		changed = setUploadTokenHash(run, token) || changed
+	}
+	if changed {
 		if err := r.Update(ctx, run); err != nil {
-			return fmt.Errorf("adding finalizer: %w", err)
+			return fmt.Errorf("adding finalizer and upload token hash: %w", err)
 		}
 	}
 	if err := r.createRunSpec(ctx, spec.ConfigMap(run), jobName(run)); err != nil {
 		return err
 	}
 	job := BuildJob(r.JobTemplate, r.Cfg, run, spec)
-	if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+	if fresh {
+		setUploadEnv(job, r.Cfg.UploadURL, token)
+	}
+	// A Job that appeared after a new token was made does not have that
+	// token. Fail, so that the next pass reads the token of the Job.
+	if err := r.Create(ctx, job); err != nil && (fresh || !apierrors.IsAlreadyExists(err)) {
 		return fmt.Errorf("creating launcher job: %w", err)
 	}
 

@@ -48,6 +48,7 @@ func ParseControllerFlags(args []string) (Config, ManagerOptions, error) {
 	var idle int
 	fs.IntVar(&idle, "proxy-idle-seconds", 600, "proxy idle timeout of a run")
 	fs.IntVar(&retain, "retain-per-profile", DefaultRetainPerProfile, "finished runs kept per profile")
+	fs.StringVar(&cfg.UploadURL, "upload-url", "", "server URL where launchers upload run files (empty: off)")
 	fs.StringVar(&opts.MetricsBindAddress, "metrics-bind-address", ":8080", "metrics address (0 disables)")
 	fs.StringVar(&opts.HealthProbeBindAddress, "health-probe-bind-address", ":8081", "health probe address")
 	fs.BoolVar(&opts.LeaderElect, "leader-elect", false, "enable leader election")
@@ -73,6 +74,11 @@ func ParseControllerFlags(args []string) (Config, ManagerOptions, error) {
 	}
 	if cfg.LauncherLockTemplate != "" && strings.Count(cfg.LauncherLockTemplate, "%s") != 1 {
 		return cfg, opts, errors.New("--launcher-lock-template must contain one %s")
+	}
+	if cfg.UploadURL != "" {
+		if err := checkUploadURL(cfg.UploadURL); err != nil {
+			return cfg, opts, err
+		}
 	}
 	return cfg, opts, nil
 }
