@@ -363,7 +363,7 @@ func parseTail(s string) (int64, error) {
 var errNoPod = newAPIError(http.StatusConflict, "run", "the run has no launcher pod yet")
 
 func (a *restAPI) runLogs(w http.ResponseWriter, r *http.Request) {
-	run, err := a.s.GetRun(r.Context(), identity(r), r.PathValue("name"))
+	run, err := a.s.getRun(r.Context(), identity(r), r.PathValue("name"))
 	if err != nil {
 		WriteError(w, err)
 		return

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -74,11 +75,14 @@ func result(v any, err error) (*mcp.CallToolResult, any, error) {
 		_, body := ErrorResponse(err)
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}, nil, nil
 	}
-	b, mErr := json.Marshal(v)
-	if mErr != nil {
+	// Agents copy links out of this text as it is, so "&" must stay "&".
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if mErr := enc.Encode(v); mErr != nil {
 		return result(nil, mErr)
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(b.String(), "\n")}}}, nil, nil
 }
 
 // decodeSpec converts a JSON object argument into a CRD spec, rejecting
@@ -328,7 +332,7 @@ func isValid(conds []metav1.Condition) bool {
 }
 
 func (t *mcpTools) runLogs(ctx context.Context, id *Identity, in runLogsInput) (map[string]string, error) {
-	run, err := t.s.GetRun(ctx, id, in.Run)
+	run, err := t.s.getRun(ctx, id, in.Run)
 	if err != nil {
 		return nil, err
 	}
@@ -353,16 +357,16 @@ func (t *mcpTools) waitRun(ctx context.Context, id *Identity, in waitRunInput) (
 	}
 	deadline := time.Now().Add(time.Duration(in.TimeoutSeconds) * time.Second)
 	for {
-		run, err := t.s.GetRun(ctx, id, in.Run)
+		run, err := t.s.getRun(ctx, id, in.Run)
 		if err != nil {
 			return nil, err
 		}
 		if run.Status.Phase.Final() || !time.Now().Before(deadline) {
-			return run, nil
+			return t.s.fullView(run), nil
 		}
 		select {
 		case <-ctx.Done():
-			return run, nil
+			return t.s.fullView(run), nil
 		case <-time.After(min(waitPoll, time.Until(deadline))):
 		}
 	}

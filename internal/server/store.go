@@ -974,6 +974,22 @@ func (s *Store) ListRuns(ctx context.Context, id *Identity, f RunFilter) ([]RunV
 
 // GetRun returns one run and the files it returned.
 func (s *Store) GetRun(ctx context.Context, id *Identity, name string) (*RunView, error) {
+	run, err := s.getRun(ctx, id, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.fullView(run), nil
+}
+
+// fullView is the view of a run with its files.
+func (s *Store) fullView(run *v1alpha1.AgentRun) *RunView {
+	v := runView(run)
+	s.attachFiles(v, run)
+	return v
+}
+
+// getRun reads one run, for callers that do not answer with its files.
+func (s *Store) getRun(ctx context.Context, id *Identity, name string) (*v1alpha1.AgentRun, error) {
 	if err := Require(id, ScopeRunsRead); err != nil {
 		return nil, err
 	}
@@ -981,9 +997,7 @@ func (s *Store) GetRun(ctx context.Context, id *Identity, name string) (*RunView
 	if err := s.C.Get(ctx, s.key(name), run); err != nil {
 		return nil, fmt.Errorf("getting run: %w", err)
 	}
-	v := runView(run)
-	s.attachFiles(v, run)
-	return v, nil
+	return run, nil
 }
 
 // CreateRun starts a run of a profile. requestedBy is the token name. A busy

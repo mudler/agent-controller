@@ -107,7 +107,12 @@ func TestGetRunListsFiles(t *testing.T) {
 	}
 	check("REST", ts.mustDo(http.MethodGet, "/v1/runs/listed", "reader-token", nil, 200))
 	reader := ts.mcpSession("reader-token")
-	check("get_run", ts.mustCall(reader, "get_run", map[string]any{"name": "listed"}))
+	raw := ts.mustCall(reader, "get_run", map[string]any{"name": "listed"})
+	check("get_run", raw)
+	// An agent copies a link from the text as it is, without decoding JSON.
+	if !strings.Contains(raw, "&sig=") || strings.Contains(raw, `\u0026`) {
+		t.Errorf("the link in the tool text is escaped: %s", raw)
+	}
 
 	for where, out := range map[string]string{
 		"REST list": ts.mustDo(http.MethodGet, "/v1/runs", "reader-token", nil, 200),
@@ -344,6 +349,43 @@ func TestGetRunUnreadableFiles(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "broken") {
 		t.Errorf("log = %q", logs.String())
+	}
+}
+
+// Only the view that is returned needs the files. Each listing of an
+// unreadable list is logged, which counts the listings.
+func TestFilesAreListedOnlyForTheAnswer(t *testing.T) {
+	ts := newTestServer(t)
+	dir := t.TempDir()
+	var err error
+	if ts.store.Files, err = files.Open(dir, 1<<20, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	run := ts.withFiles("polled")
+	run.Status.Phase = v1alpha1.PhaseRunning
+	run.Status.PodName = "launcher-pod"
+	if err := ts.c.Status().Update(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, string(run.UID), "skipped.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader := ts.mcpSession("reader-token")
+	logs := captureLog(t)
+
+	ts.mustDo(http.MethodGet, "/v1/runs/polled/logs", "reader-token", nil, 200)
+	ts.mustCall(reader, "get_run_logs", map[string]any{"run": "polled"})
+	if logs.Len() != 0 {
+		t.Errorf("reading the log listed the files: %q", logs.String())
+	}
+
+	// The wait polls more than once before it times out.
+	out := ts.mustCall(reader, "wait_run", map[string]any{"run": "polled", "timeoutSeconds": 2})
+	if view := decodeInto[RunView](t, out); len(view.FilesSkipped) != 1 {
+		t.Errorf("wait_run = %s", out)
+	}
+	if n := strings.Count(logs.String(), "listing the files"); n != 1 {
+		t.Errorf("wait_run listed the files %d times", n)
 	}
 }
 
