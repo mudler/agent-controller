@@ -1,8 +1,14 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,8 +116,9 @@ func TestMCPGetRunFilesLimits(t *testing.T) {
 			t.Errorf("%s = %v %s", what, isErr, raw)
 		}
 	}
-	if _, blobs, raw, isErr := ts.runFiles(sess, "limited", eleven[:10]...); isErr || len(blobs) != 10 {
-		t.Errorf("10 names = %v, %d attachments, %s", isErr, len(blobs), raw)
+	// A repeated name is attached once.
+	if out, blobs, raw, isErr := ts.runFiles(sess, "limited", eleven[:10]...); isErr || len(blobs) != 1 || len(out.Files) != 1 {
+		t.Errorf("10 times a name = %v, %d attachments, %s", isErr, len(blobs), raw)
 	}
 
 	put := func(name string, size int) {
@@ -144,6 +151,169 @@ func TestMCPGetRunFilesLimits(t *testing.T) {
 	}
 	if len(blobs[0].Blob) != 2<<20 || len(blobs[1].Blob) != 1<<20 {
 		t.Errorf("sizes = %d, %d", len(blobs[0].Blob), len(blobs[1].Blob))
+	}
+}
+
+func TestMCPGetRunFilesNames(t *testing.T) {
+	ts := newTestServer(t)
+	ts.withFiles("named")
+	sess := ts.mcpSession("reader-token")
+
+	// big.bin is what the launcher of withFiles listed as skipped.
+	out, blobs, raw, isErr := ts.runFiles(sess, "named", "../x", "a/b", "../a.log", "big.bin", "../x")
+	want := []files.Skipped{
+		{Name: "../x", Reason: "no such file"},
+		{Name: "a/b", Reason: "no such file"},
+		{Name: "../a.log", Reason: "no such file"},
+		{Name: "big.bin", Reason: "larger than 64 MiB"},
+	}
+	if isErr || len(blobs) != 0 || !slices.Equal(out.Skipped, want) {
+		t.Errorf("get_run_files = %v, %d attachments, %s", isErr, len(blobs), raw)
+	}
+}
+
+func TestMCPGetRunFilesUnreadable(t *testing.T) {
+	ts := newTestServer(t)
+	dir := t.TempDir()
+	var err error
+	if ts.store.Files, err = files.Open(dir, 1<<30, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	run := ts.withFiles("broken")
+	// A directory in place of the file opens but does not read.
+	path := filepath.Join(dir, string(run.UID), "f", "a.log")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	out, blobs, raw, isErr := ts.runFiles(ts.mcpSession("reader-token"), "broken", "a.log", "page.html")
+	want := []files.Skipped{{Name: "a.log", Reason: "the server cannot read the file"}}
+	if isErr || len(blobs) != 1 || !slices.Equal(out.Skipped, want) {
+		t.Errorf("get_run_files = %v, %d attachments, %s", isErr, len(blobs), raw)
+	}
+}
+
+// stall calls get_run_files on a connection of its own and reads nothing, so
+// that the server cannot finish a large answer.
+func (ts *testServer) stall(body string) net.Conn {
+	ts.t.Helper()
+	conn, err := net.Dial("tcp", ts.srv.Listener.Addr().String())
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	ts.t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		ts.t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(conn, "POST /mcp HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer reader-token\r\n"+
+		"Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n"+
+		"Content-Length: %d\r\n\r\n%s", ts.srv.Listener.Addr(), len(body), body); err != nil {
+		ts.t.Fatal(err)
+	}
+	return conn
+}
+
+func filesCall(id int, run, name string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"get_run_files","arguments":{"run":%q,"names":[%q]}}}`, id, run, name)
+}
+
+// largeRun is a run with a file that is larger than the buffers of a
+// connection.
+func (ts *testServer) largeRun(name string) {
+	ts.t.Helper()
+	run := ts.withFiles(name)
+	const size = 32 << 20
+	if _, err := ts.store.Files.Put(string(run.UID), "big.mp4", size, bytes.NewReader(make([]byte, size))); err != nil {
+		ts.t.Fatal(err)
+	}
+}
+
+func TestMCPGetRunFilesOneAtATime(t *testing.T) {
+	ts := newTestServer(t)
+	ts.store.attachWait, ts.store.attachTimeout = 200*time.Millisecond, 30*time.Second
+	ts.largeRun("queued")
+	sess := ts.mcpSession("reader-token")
+
+	// Once the answer starts to arrive the tool has returned, but the
+	// server still writes, so the slot is taken.
+	conn := ts.stall(filesCall(1, "queued", "big.mp4"))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if _, err := io.ReadFull(resp.Body, make([]byte, 16)); err != nil {
+		t.Fatal(err)
+	}
+	_, blobs, raw, isErr := ts.runFiles(sess, "queued", "a.log")
+	if !isErr || len(blobs) != 0 || !strings.Contains(raw, "busy") {
+		t.Errorf("second call = %v %s", isErr, raw)
+	}
+	// A caller without the scope is refused without waiting.
+	if _, _, raw, _ := ts.runFiles(ts.mcpSession("none-token"), "queued", "a.log"); !strings.Contains(raw, "missing runs:read") {
+		t.Errorf("no scope = %s", raw)
+	}
+
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	ts.store.attachWait = 0
+	if _, _, raw, isErr := ts.runFiles(sess, "queued", "a.log"); isErr {
+		t.Errorf("after the answer was read = %s", raw)
+	}
+}
+
+func TestMCPGetRunFilesWriteDeadline(t *testing.T) {
+	ts := newTestServer(t)
+	ts.store.attachWait, ts.store.attachTimeout = 20*time.Second, time.Second
+	ts.largeRun("stalled")
+	sess := ts.mcpSession("reader-token")
+
+	conn := ts.stall(filesCall(1, "stalled", "big.mp4"))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	// This call gets the slot when the deadline ends the stalled answer.
+	if _, _, raw, isErr := ts.runFiles(sess, "stalled", "a.log"); isErr {
+		t.Fatalf("call after a stalled reader = %s", raw)
+	}
+	// The server closed the connection in the middle of the answer.
+	if n, err := io.Copy(io.Discard, resp.Body); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("the stalled answer: %d bytes, %v", n, err)
+	}
+}
+
+// A request of an old protocol version can hold several calls. Only one of
+// them gets files, and the others do not wait for it.
+func TestMCPGetRunFilesBatch(t *testing.T) {
+	ts := newTestServer(t)
+	ts.withFiles("batch")
+	body := "[" + filesCall(1, "batch", "a.log") + "," + filesCall(2, "batch", "a.log") + "]"
+	req, err := http.NewRequest(http.MethodPost, ts.srv.URL+"/mcp", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer reader-token")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); strings.Count(got, `"blob"`) != 1 || strings.Count(got, "busy with another") != 1 {
+		t.Errorf("batch = %s", got)
 	}
 }
 

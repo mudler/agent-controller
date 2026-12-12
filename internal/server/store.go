@@ -51,6 +51,9 @@ type Store struct {
 	// FilesAttachMax limits the bytes of run files that one get_run_files
 	// call returns. Zero means 64 MiB.
 	FilesAttachMax int64
+	// attachWait and attachTimeout replace defaultAttachWait and
+	// defaultAttachTimeout in tests.
+	attachWait, attachTimeout time.Duration
 	// FilesURL is the base address of the download links. Empty lists the
 	// files without links.
 	FilesURL string

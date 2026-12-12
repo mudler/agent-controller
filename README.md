@@ -210,8 +210,16 @@ cannot use a link. It takes `run` and `names` (1 to 10 file names) and needs the
 scope `runs:read`. The result is one text with `files` and `skipped`, then one
 embedded resource for each entry of `files`. A file that does not exist, or that
 does not fit in `--files-attach-max`, is in `skipped` with the reason. The
-server holds the attachments of a call in memory, and the client must accept an
-answer that is about a third larger than the files.
+client must accept an answer that is about a third larger than the files.
+
+The server holds the attachments in memory. It runs one `get_run_files` call at
+a time: another call waits up to 30 seconds and then gets a "busy" error. The
+caller has 2 minutes to read the answer.
+
+Without `GOMEMLIMIT`, the flag needs about 11 times its value in Pod memory.
+`config/default/server.yaml` sets a memory limit of 768Mi and
+`GOMEMLIMIT=650MiB` for the default of `64Mi`. If you raise the flag, raise
+both.
 
 ## Logins
 

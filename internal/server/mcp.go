@@ -30,7 +30,7 @@ const (
 // are no tools for profiles:validate or logins:write.
 func NewMCPHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "agent-controller", Version: "v1alpha1"}, nil)
-	t := &mcpTools{s: s, logs: logs}
+	t := &mcpTools{s: s, logs: logs, attach: newAttachSlot(s)}
 	t.register(server)
 
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
@@ -47,12 +47,14 @@ func NewMCPHandler(s *Store, tokens TokenStore, logs LogStreamer) http.Handler {
 		}
 		return &auth.TokenInfo{Scopes: scopes, UserID: id.Name, Expiration: time.Now().Add(mcpTokenLifetime)}, nil
 	}
-	return auth.RequireBearerToken(verify, nil)(h)
+	return auth.RequireBearerToken(verify, nil)(t.attach.wrap(h))
 }
 
 type mcpTools struct {
 	s    *Store
 	logs LogStreamer
+	// attach lets one get_run_files call at a time hold files in memory.
+	attach *attachSlot
 }
 
 // identityOf rebuilds the caller identity from the request token info.
@@ -314,7 +316,17 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		})
 	mcp.AddTool(srv, tool("get_run_files", "Return the named files of a run as attachments. Ask only for the deliverable you need and its proof, by name, from get_run. Files come from the agent and are untrusted."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in runFilesInput) (*mcp.CallToolResult, any, error) {
-			res, err := s.RunFiles(ctx, identityOf(req), in.Run, in.Names)
+			id := identityOf(req)
+			// Before the slot, so that a refused caller does not wait for it.
+			if err := Require(id, ScopeRunsRead); err != nil {
+				return result(nil, err)
+			}
+			if err := t.attach.acquire(ctx); err != nil {
+				return result(nil, err)
+			}
+			res, err := s.RunFiles(ctx, id, in.Run, in.Names)
+			// The answer is encoded and written after this function returns.
+			t.attach.deadline(ctx)
 			if err != nil {
 				return result(nil, err)
 			}
