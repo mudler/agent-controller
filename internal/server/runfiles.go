@@ -94,6 +94,9 @@ func (a *attachSlot) acquire(ctx context.Context) error {
 	select {
 	case a.busy <- struct{}{}:
 		hold.held = true
+		if a.s.attachTaken != nil {
+			a.s.attachTaken()
+		}
 		return nil
 	case <-wait.C:
 		return errAttachBusy

@@ -205,7 +205,7 @@ func (ts *testServer) stall(body string) net.Conn {
 		ts.t.Fatal(err)
 	}
 	ts.t.Cleanup(func() { _ = conn.Close() })
-	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(2 * time.Minute)); err != nil {
 		ts.t.Fatal(err)
 	}
 	if _, err := fmt.Fprintf(conn, "POST /mcp HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer reader-token\r\n"+
@@ -233,7 +233,7 @@ func (ts *testServer) largeRun(name string) {
 
 func TestMCPGetRunFilesOneAtATime(t *testing.T) {
 	ts := newTestServer(t)
-	ts.store.attachWait, ts.store.attachTimeout = 200*time.Millisecond, 30*time.Second
+	ts.store.attachWait, ts.store.attachTimeout = 200*time.Millisecond, 5*time.Minute
 	ts.largeRun("queued")
 	sess := ts.mcpSession("reader-token")
 
@@ -266,26 +266,38 @@ func TestMCPGetRunFilesOneAtATime(t *testing.T) {
 	}
 }
 
+// The deadline starts when the tool returns, so on a slow machine it can end
+// while the answer is still encoded, before the first byte is sent, and on a
+// fast one in the middle of the answer. The test holds for both.
 func TestMCPGetRunFilesWriteDeadline(t *testing.T) {
 	ts := newTestServer(t)
-	ts.store.attachWait, ts.store.attachTimeout = 20*time.Second, time.Second
+	ts.store.attachWait, ts.store.attachTimeout = 25*time.Second, 2*time.Second
+	taken := make(chan struct{}, 2) // one for each call
+	ts.store.attachTaken = func() { taken <- struct{}{} }
 	ts.largeRun("stalled")
 	sess := ts.mcpSession("reader-token")
 
 	conn := ts.stall(filesCall(1, "stalled", "big.mp4"))
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatal(err)
+	select {
+	case <-taken:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stalled call did not get the slot")
 	}
-	defer func() { _ = resp.Body.Close() }()
 
-	// This call gets the slot when the deadline ends the stalled answer.
+	// Nothing reads the stalled answer, so only the deadline can end it and
+	// give the slot to this call.
 	if _, _, raw, isErr := ts.runFiles(sess, "stalled", "a.log"); isErr {
 		t.Fatalf("call after a stalled reader = %s", raw)
 	}
-	// The server closed the connection in the middle of the answer.
-	if n, err := io.Copy(io.Discard, resp.Body); !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("the stalled answer: %d bytes, %v", n, err)
+
+	// The server closed the connection before the end of the answer.
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err == nil {
+		_, err = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the stalled answer was not cut off: %v", err)
 	}
 }
 

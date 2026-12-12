@@ -54,6 +54,8 @@ type Store struct {
 	// attachWait and attachTimeout replace defaultAttachWait and
 	// defaultAttachTimeout in tests.
 	attachWait, attachTimeout time.Duration
+	// attachTaken, set in tests, is called when a call gets the slot.
+	attachTaken func()
 	// FilesURL is the base address of the download links. Empty lists the
 	// files without links.
 	FilesURL string
