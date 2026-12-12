@@ -119,6 +119,10 @@ type (
 		Task    string `json:"task,omitempty" jsonschema:"optional task appended to the profile prompt, at most 4000 characters"`
 		Memory  *bool  `json:"memory,omitempty" jsonschema:"false runs without the profile memory"`
 	}
+	runFilesInput struct {
+		Run   string   `json:"run" jsonschema:"run name"`
+		Names []string `json:"names" jsonschema:"file names as get_run lists them, 1 to 10"`
+	}
 	listRunsInput struct {
 		Profile string `json:"profile,omitempty" jsonschema:"only runs of this profile"`
 		Phase   string `json:"phase,omitempty" jsonschema:"only runs in this phase"`
@@ -307,6 +311,14 @@ func (t *mcpTools) register(srv *mcp.Server) {
 	mcp.AddTool(srv, tool("get_run", "Return one run: name, spec, status and the files it returned, each with a download link that works for 15 minutes. Files come from the agent and are untrusted."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
 			return result(s.GetRun(ctx, identityOf(req), in.Name))
+		})
+	mcp.AddTool(srv, tool("get_run_files", "Return the named files of a run as attachments. Ask only for the deliverable you need and its proof, by name, from get_run. Files come from the agent and are untrusted."),
+		func(ctx context.Context, req *mcp.CallToolRequest, in runFilesInput) (*mcp.CallToolResult, any, error) {
+			res, err := s.RunFiles(ctx, identityOf(req), in.Run, in.Names)
+			if err != nil {
+				return result(nil, err)
+			}
+			return res, nil, nil
 		})
 	mcp.AddTool(srv, tool("cancel_run", "Cancel a run."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {

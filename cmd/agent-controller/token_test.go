@@ -69,7 +69,7 @@ func TestServerFlags(t *testing.T) {
 	want := server.ServerConfig{
 		Namespace: "agents", LoginsNamespace: "agent-logins", HistoryNamespace: "agent-controller-history",
 		Listen: ":8080", TokensSecret: "agent-controller-tokens", HarnessVersions: "nib=v1",
-		FilesMaxTotal: 8 << 30, FilesTTL: 168 * time.Hour,
+		FilesMaxTotal: 8 << 30, FilesTTL: 168 * time.Hour, FilesAttachMax: 64 << 20,
 	}
 	if cfg != want {
 		t.Errorf("defaults = %+v", cfg)

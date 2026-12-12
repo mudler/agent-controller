@@ -43,6 +43,8 @@ type ServerConfig struct {
 	FilesURL      string
 	FilesMaxTotal int64
 	FilesTTL      time.Duration
+	// FilesAttachMax limits the bytes of run files in one MCP tool result.
+	FilesAttachMax int64
 }
 
 // ParseServerFlags parses the flags of the server role.
@@ -60,6 +62,7 @@ func ParseServerFlags(args []string) (ServerConfig, error) {
 	fs.StringVar(&cfg.FilesDir, "files-dir", "", "directory for the files that runs return; empty turns them off")
 	fs.StringVar(&cfg.FilesURL, "files-url", "", "base address of the download links of run files (default: --public-url)")
 	maxTotal := fs.String("files-max-total", "8Gi", "limit of the run files of all runs together")
+	attachMax := fs.String("files-attach-max", "64Mi", "limit of the run files that one get_run_files call returns")
 	fs.DurationVar(&cfg.FilesTTL, "files-ttl", 168*time.Hour, "how long the files of a run are kept")
 	if err := fs.Parse(args); err != nil {
 		return cfg, fmt.Errorf("parsing server flags: %w", err)
@@ -74,11 +77,13 @@ func ParseServerFlags(args []string) (ServerConfig, error) {
 		return cfg, err
 	}
 	cfg.FilesURL = cmp.Or(cfg.FilesURL, cfg.PublicURL)
-	q, err := resource.ParseQuantity(*maxTotal)
-	if err != nil || q.Value() <= 0 {
-		return cfg, fmt.Errorf("--files-max-total must be a size above zero, such as 8Gi: %q", *maxTotal)
+	var err error
+	if cfg.FilesMaxTotal, err = parseSize("--files-max-total", *maxTotal); err != nil {
+		return cfg, err
 	}
-	cfg.FilesMaxTotal = q.Value()
+	if cfg.FilesAttachMax, err = parseSize("--files-attach-max", *attachMax); err != nil {
+		return cfg, err
+	}
 	if cfg.FilesTTL <= 0 {
 		return cfg, errors.New("--files-ttl must be above zero")
 	}
@@ -89,6 +94,15 @@ func ParseServerFlags(args []string) (ServerConfig, error) {
 		return cfg, errors.New("--logins-namespace must differ from --namespace")
 	}
 	return cfg, nil
+}
+
+// parseSize reads the value of a size flag, which must be above zero.
+func parseSize(flagName, value string) (int64, error) {
+	q, err := resource.ParseQuantity(value)
+	if err != nil || q.Value() <= 0 {
+		return 0, fmt.Errorf("%s must be a size above zero, such as 8Gi: %q", flagName, value)
+	}
+	return q.Value(), nil
 }
 
 // openFiles opens the file store of the settings and sweeps it until ctx
@@ -157,6 +171,7 @@ func RunServer(ctx context.Context, args []string) error {
 		HarnessVersions:  versions,
 		PublicURL:        cfg.PublicURL,
 		FilesURL:         cfg.FilesURL,
+		FilesAttachMax:   cfg.FilesAttachMax,
 	}
 	if store.Files, err = openFiles(ctx, cfg); err != nil {
 		return err

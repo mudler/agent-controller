@@ -108,7 +108,7 @@ func TestMCPToolList(t *testing.T) {
 	slices.Sort(names)
 	want := []string{
 		"cancel_run", "create_harness", "create_profile", "delete_harness", "delete_profile", "get_harness",
-		"get_policy", "get_profile", "get_run", "get_run_logs", "list_harnesses", "list_logins", "list_profiles",
+		"get_policy", "get_profile", "get_run", "get_run_files", "get_run_logs", "list_harnesses", "list_logins", "list_profiles",
 		"list_runs", "profile_history", "start_run", "suspend_profile", "update_harness", "update_profile", "wait_run",
 	}
 	if !slices.Equal(names, want) {
@@ -220,6 +220,7 @@ func TestMCPToolsHappyPathAndScopes(t *testing.T) {
 		{reader, "start_run", map[string]any{"profile": "mcp-prof"}, ScopeRunsWrite},
 		{none, "list_runs", map[string]any{}, ScopeRunsRead},
 		{none, "get_run", map[string]any{"name": run.Name}, ScopeRunsRead},
+		{none, "get_run_files", map[string]any{"run": run.Name, "names": []string{"a.log"}}, ScopeRunsRead},
 		{reader, "cancel_run", map[string]any{"name": run.Name}, ScopeRunsWrite},
 		{none, "get_run_logs", map[string]any{"run": run.Name}, ScopeRunsRead},
 		{none, "wait_run", map[string]any{"run": run.Name, "timeoutSeconds": 1}, ScopeRunsRead},

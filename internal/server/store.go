@@ -48,6 +48,9 @@ type Store struct {
 	// Files keeps the files that runs return. Nil turns uploads and
 	// downloads off.
 	Files *files.Store
+	// FilesAttachMax limits the bytes of run files that one get_run_files
+	// call returns. Zero means 64 MiB.
+	FilesAttachMax int64
 	// FilesURL is the base address of the download links. Empty lists the
 	// files without links.
 	FilesURL string

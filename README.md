@@ -181,6 +181,7 @@ until both flags are set: `--upload-url` and `--files-dir`.
 | `--files-url` | `--public-url` | Base address of the download links. Without one, files are listed with no link. |
 | `--files-max-total` | `8Gi` | Limit of all runs together |
 | `--files-ttl` | `168h` | Files of a run are removed after this time |
+| `--files-attach-max` | `64Mi` | Limit of the files that one `get_run_files` call returns |
 
 One file has at most 64 MiB. One run has at most 40 files and 256 MiB.
 
@@ -203,6 +204,14 @@ use it. The files come from the agent and are untrusted: the server always
 sends them as an attachment, never as a page. The address of `--files-url` must
 be reachable by whoever downloads; over `http` the link and the file are not
 encrypted.
+
+The MCP tool `get_run_files` returns files as attachments, for a client that
+cannot use a link. It takes `run` and `names` (1 to 10 file names) and needs the
+scope `runs:read`. The result is one text with `files` and `skipped`, then one
+embedded resource for each entry of `files`. A file that does not exist, or that
+does not fit in `--files-attach-max`, is in `skipped` with the reason. The
+server holds the attachments of a call in memory, and the client must accept an
+answer that is about a third larger than the files.
 
 ## Logins
 

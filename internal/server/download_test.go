@@ -444,7 +444,7 @@ func TestParseFilesFlags(t *testing.T) {
 		return ParseServerFlags(append([]string{"--harness-versions=nib=v0.14.2"}, args...))
 	}
 	cfg, err := parse()
-	if err != nil || cfg.FilesDir != "" || cfg.FilesMaxTotal != 8<<30 || cfg.FilesTTL != 168*time.Hour {
+	if err != nil || cfg.FilesDir != "" || cfg.FilesMaxTotal != 8<<30 || cfg.FilesAttachMax != 64<<20 || cfg.FilesTTL != 168*time.Hour {
 		t.Errorf("defaults = %+v, %v", cfg, err)
 	}
 	cfg, err = parse("--public-url=https://agents.example.com")
@@ -452,14 +452,15 @@ func TestParseFilesFlags(t *testing.T) {
 		t.Errorf("files url follows public url: %q, %v", cfg.FilesURL, err)
 	}
 	cfg, err = parse("--public-url=https://agents.example.com", "--files-url=http://files.example.com:8080",
-		"--files-dir=/data", "--files-max-total=1Gi", "--files-ttl=2h")
+		"--files-dir=/data", "--files-max-total=1Gi", "--files-attach-max=16Mi", "--files-ttl=2h")
 	if err != nil || cfg.FilesURL != "http://files.example.com:8080" || cfg.FilesDir != "/data" ||
-		cfg.FilesMaxTotal != 1<<30 || cfg.FilesTTL != 2*time.Hour {
+		cfg.FilesMaxTotal != 1<<30 || cfg.FilesAttachMax != 16<<20 || cfg.FilesTTL != 2*time.Hour {
 		t.Errorf("cfg = %+v, %v", cfg, err)
 	}
 	for _, bad := range []string{
 		"--files-url=ftp://x", "--files-url=https://x?a=1", "--files-url=/dl",
 		"--files-max-total=lots", "--files-max-total=0", "--files-max-total=-1Gi",
+		"--files-attach-max=lots", "--files-attach-max=0", "--files-attach-max=-1Mi",
 		"--files-ttl=0s", "--files-ttl=-1h", "--files-ttl=soon",
 	} {
 		_, err := parse(bad)
