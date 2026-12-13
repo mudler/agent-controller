@@ -2,7 +2,7 @@
 
 import { api, path } from "./api.js";
 import { h, icon, inline, quoted } from "./dom.js";
-import { ago, ANTHROPIC, hostOf, KINDS, loginHealth, usersOf, freeName, validSlug } from "./model.js";
+import { ago, ANTHROPIC, modelAddress, hostOf, KINDS, loginHealth, usersOf, freeName, validSlug } from "./model.js";
 import { button, buttonLink, callout, card, checkbox, chip, dialog, empty, errorText, field, header, input, link, nav, radio, route, table, textarea } from "./ui.js";
 import { githubCheck, MORE_PERMISSIONS, PERMISSIONS, valueInput } from "./secrets.js";
 
@@ -24,11 +24,11 @@ function usedFor(login, data) {
     case "claude-setup-token":
       return "Claude, " + hostOf(ANTHROPIC) + " only";
     case "codex-credentials":
-      return "Codex with ChatGPT";
+      return "ChatGPT with Codex or OpenCode";
     case "claude-credentials":
       return "Claude Code";
     case "model-api-key": {
-      const hosts = [...data.harnesses.values()].filter((x) => x.spec.login === login.name).map((x) => hostOf(x.spec.endpoint));
+      const hosts = [...data.harnesses.values()].filter((x) => x.spec.login === login.name).map((x) => hostOf(modelAddress(x.spec)));
       return [...new Set(hosts)].join(", ") || "a model server";
     }
     default:

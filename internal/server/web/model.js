@@ -7,8 +7,20 @@ export const PERIOD = 7 * 24 * 3600 * 1000;
 export const ANTHROPIC = "https://api.anthropic.com";
 export const CHATGPT = "https://chatgpt.com";
 
+export const OPENCODE = "https://opencode.ai";
+export const PROVIDERS = {
+  localai: { label: "LocalAI", login: "model-api-key" },
+  "openai-compatible": { label: "OpenAI-compatible endpoint", login: "model-api-key" },
+  chatgpt: { label: "ChatGPT subscription", address: CHATGPT, login: "codex-credentials" },
+  go: { label: "OpenCode Go subscription", address: OPENCODE, login: "model-api-key" },
+  free: { label: "Free OpenCode models", address: OPENCODE },
+};
+
 // Subscription profiles omit the endpoint. Only the policy needs its address.
 export function modelAddress(harness) {
+  if (harness.harness === "opencode") {
+    return PROVIDERS[harness.config?.provider]?.address || harness.endpoint;
+  }
   return harness.harness === "codex" && !harness.endpoint ? CHATGPT : harness.endpoint;
 }
 
@@ -21,7 +33,7 @@ export const KINDS = {
   "claude-setup-token": { label: "Claude subscription token", group: "Models", about: "From claude setup-token. Lasts about a year." },
   "claude-credentials": { label: "Claude login file", group: "Models", about: "The Claude Code login file. Expires often." },
   "codex-credentials": { label: "Codex login file", group: "Models", about: "Use a ChatGPT subscription. Import auth.json again when access expires." },
-  "model-api-key": { label: "Model key", group: "Models", about: "The key of your own OpenAI-compatible server." },
+  "model-api-key": { label: "Model key", group: "Models", about: "An API key for a model server or OpenCode Go." },
   files: { label: "Secret file", group: "Files", about: "A secret file for the worker’s home, such as ~/.npmrc." },
 };
 
@@ -138,6 +150,10 @@ export function modelName(harness) {
     return "unknown model";
   }
   const spec = harness.spec || harness;
+  if (spec.harness === "opencode") {
+    const label = PROVIDERS[spec.config?.provider]?.label;
+    return ["OpenCode", label, spec.model].filter(Boolean).join(" · ");
+  }
   if (spec.harness === "codex") {
     return "Codex · " + spec.model;
   }
@@ -294,7 +310,7 @@ export function policyLines(policy, harness, spec) {
   }
   const egress = (policy.egress && policy.egress.hosts) || [];
   const all = spec && spec.egress && spec.egress.mode === "all";
-  if (!all || (harness && harness.harness === "codex" && !harness.endpoint)) {
+  if (!all || (harness && (harness.harness === "opencode" || (harness.harness === "codex" && !harness.endpoint)))) {
     const extra = (!all && spec && spec.egress && spec.egress.extraHosts) || [];
     const wanted = [address && hostPort(address), ...extra];
     hosts.push(...new Set(wanted.filter((x) => x && !egress.includes(x))));

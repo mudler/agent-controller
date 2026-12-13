@@ -44,6 +44,14 @@ func (a *restAPI) harnessVersions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (a *restAPI) openCodeModels(w http.ResponseWriter, r *http.Request) {
+	if err := Require(identity(r), ScopeRunsRead); err != nil {
+		WriteError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, policy.OpenCodeModels)
+}
+
 // LoginFailure is the last run that could not use a login.
 type LoginFailure struct {
 	At     metav1.Time `json:"at"`

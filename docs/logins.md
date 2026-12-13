@@ -330,3 +330,55 @@ with `[REDACTED]` in the run logs and run messages that the API returns. This do
 not change the Pod logs in the cluster. It also does not find a value that is
 encoded or split across lines, or other kinds of credential. The launcher must
 still not print the token.
+
+## OpenCode
+
+Install a worker with OpenCode CLI 1.19.6 and apply the updated CRDs.
+Append `opencode=1.19.6` to `--harness-versions` on both the controller and
+server. Add `opencode` to `AgentPolicy.spec.harnesses`. Keep the existing
+entries for other workers.
+
+**Before you use a Go key**, turn off **Use balance** in the OpenCode Go
+console. Otherwise the provider can charge your balance after you reach
+the plan limit. Save a separate Login for each service. The controller
+can check the Login kind, but it cannot tell which service issued a key.
+
+Select **OpenCode** in the wizard. Choose a provider, model and applicable
+Login. In REST or MCP, set `config.provider` and use the model ID without
+an OpenCode provider prefix. Do not put credentials in the profile.
+
+| Provider | Endpoint in the profile | Model Login |
+|---|---|---|
+| `localai` | Approved LocalAI endpoint | Omit for anonymous access or select a `model-api-key` |
+| `openai-compatible` | Approved HTTPS endpoint | `model-api-key` |
+| `chatgpt` | Omit | [Codex Login](#codex) of kind `codex-credentials` |
+| `go` | Omit | `model-api-key` for the Go plan |
+| `free` | Omit | Omit |
+
+Allow the endpoint in `modelEndpoints` and its host and port in
+`egress.hosts`. For ChatGPT, allow `https://chatgpt.com` and
+`chatgpt.com:443`. For Go or free models, allow `https://opencode.ai`
+and `opencode.ai:443`. Only LocalAI accepts HTTP with an explicit port
+when the policy enables `allowInsecureEndpoints`.
+
+For example, use this profile for an anonymous LocalAI server. Replace
+the endpoint and model with values from your server.
+
+```yaml
+apiVersion: agents.mudler.dev/v1alpha1
+kind: HarnessProfile
+metadata:
+  name: opencode-local
+spec:
+  harness: opencode
+  version: "1.19.6"
+  model: local-model
+  endpoint: https://models.example.com/v1
+  config:
+    provider: localai
+```
+
+`GET /v1/opencode-models` lists the model IDs the controller accepts for
+`go` and `free`. Availability can change before a run starts. Choose
+another listed model if a model becomes unavailable. When ChatGPT access
+expires, import a new sign-in into the same Login.

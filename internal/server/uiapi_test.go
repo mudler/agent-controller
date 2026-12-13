@@ -476,3 +476,25 @@ func TestDryRunHarnessWritesNothingAndKeepsApprovals(t *testing.T) {
 		t.Fatalf("a dry run wrote something:\n%s\n%s", before, after)
 	}
 }
+
+func TestOpenCodeModelCatalogAndHarness(t *testing.T) {
+	ts := newTestServer(t)
+	ts.store.HarnessVersions[v1alpha1.HarnessOpenCode] = []string{"1.19.6"}
+	ts.editPolicy(func(p *policySpec) {
+		p.Harnesses = append(p.Harnesses, v1alpha1.HarnessOpenCode)
+		p.ModelEndpoints = append(p.ModelEndpoints, "https://opencode.ai")
+		p.Egress.Hosts = append(p.Egress.Hosts, "opencode.ai:443")
+	})
+	models := decodeInto[map[string][]string](t, ts.mustDo("GET", "/v1/opencode-models", "reader-token", nil, http.StatusOK))
+	ts.mustDo("GET", "/v1/opencode-models", "none-token", nil, http.StatusForbidden)
+	if !slices.Contains(models["free"], "iceman-free") || !slices.Contains(models["go"], "glm-5.3") {
+		t.Fatal(models)
+	}
+	spec := map[string]any{"harness": "opencode", "version": "1.19.6", "config": map[string]string{"provider": "free"}, "model": models["free"][0]}
+	body := map[string]any{"name": "free-example", "spec": spec}
+	ts.mustCall(ts.mcpSession("agent-token"), "create_harness", body)
+	ts.mustDo("GET", "/v1/harnesses/free-example", "reader-token", nil, http.StatusOK)
+	body["name"] = "paid-example"
+	spec["login"] = "model-example"
+	ts.mustDo("POST", "/v1/harnesses", "agent-token", body, http.StatusUnprocessableEntity)
+}

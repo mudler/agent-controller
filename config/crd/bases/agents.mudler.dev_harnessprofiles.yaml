@@ -55,10 +55,8 @@ spec:
                   the harness kind.
                 x-kubernetes-preserve-unknown-fields: true
               endpoint:
-                description: |-
-                  Omit Endpoint for a Codex subscription. Otherwise it is required.
-                  Codex requires HTTPS. Other harnesses can use HTTP with an explicit
-                  port if the policy allows insecure endpoints.
+                description: Omit Endpoint for Codex subscriptions and fixed OpenCode
+                  providers.
                 pattern: ^(https://|http://)
                 type: string
               harness:
@@ -68,6 +66,7 @@ spec:
                 - nib
                 - claude-code
                 - codex
+                - opencode
                 type: string
               login:
                 description: |-
@@ -85,13 +84,14 @@ spec:
                 type: string
             required:
             - harness
-            - login
             - model
             - version
             type: object
             x-kubernetes-validations:
             - message: endpoint is required for this harness
-              rule: self.harness == 'codex' || has(self.endpoint)
+              rule: self.harness in ['codex', 'opencode'] || has(self.endpoint)
+            - message: login is required for this harness
+              rule: self.harness == 'opencode' || has(self.login)
           status:
             description: HarnessProfileStatus reports whether the harness profile
               fits the policy.

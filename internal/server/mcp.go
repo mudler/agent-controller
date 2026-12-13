@@ -259,7 +259,7 @@ func (t *mcpTools) register(srv *mcp.Server) {
 		func(ctx context.Context, req *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
 			return result(s.GetHarness(ctx, identityOf(req), in.Name))
 		})
-	mcp.AddTool(srv, tool("create_harness", "Create a harness profile (harness kind, version, model, endpoint, login, config). For codex, use a model-api-key with an endpoint or codex-credentials without an endpoint. Omit config for codex."),
+	mcp.AddTool(srv, tool("create_harness", "Create a harness profile (harness kind, version, model, endpoint, login, config). For codex, use a model-api-key with an endpoint or codex-credentials without an endpoint. Omit config for codex. For opencode 1.19.6, use an unprefixed model ID and config.provider. localai and openai-compatible require an endpoint and model-api-key (optional for localai). Omit endpoint for chatgpt (codex-credentials), go (model-api-key) and free (omit login)."),
 		func(ctx context.Context, req *mcp.CallToolRequest, in specInput) (*mcp.CallToolResult, any, error) {
 			id := identityOf(req)
 			if err := Require(id, ScopeProfilesWrite); err != nil {

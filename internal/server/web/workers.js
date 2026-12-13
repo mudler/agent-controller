@@ -134,7 +134,7 @@ function usesCard(me, data, worker, review) {
     definitions([
       ["Repository", [inline(repo.slug), ", ", inline(repo.branch)]],
       ["GitHub", inline(spec.github)],
-      ["Model", [inline(modelName(harness)), harness && [", ", quoted(harness.spec.login)]]],
+      ["Model", [inline(modelName(harness)), harness && (harness.spec.login ? [", ", quoted(harness.spec.login)] : ", no model login")]],
       ["Network", inline(network)],
       spec.ssh && ["SSH", inline(spec.ssh.join(", "))],
       spec.services && ["Private services", inline(spec.services.join(", "))],
@@ -414,8 +414,9 @@ export function permissions(spec, harness, logins, hosts) {
   item("code", ["Work on ", inline(repo.slug), " (branch ", inline(repo.branch), ")"],
     "It gets the GitHub token ", quoted(spec.github), " and can do whatever GitHub lets that token do. ",
     gh && gh.repos && gh.repos.length ? ["The login allows ", inline(gh.repos.includes("*") ? "all repositories" : gh.repos.join(", ")), "."] : null);
-  item("bot", ["Think with ", inline(modelName(harness))], "Model login ", quoted(harness.login), ", at ", inline(modelAddress(harness)),
-    ". Code the worker runs can read the key or token.");
+  item("bot", ["Think with ", inline(modelName(harness))], harness.login
+    ? ["Model login ", quoted(harness.login), ", at ", inline(modelAddress(harness)), ". Code the worker runs can read the key or token."]
+    : ["No model login at ", inline(modelAddress(harness)), "."]);
   if (spec.egress.mode === "all") {
     item("warning", "Send data to ANY public HTTPS address", "Open internet: any host on port 443.");
   } else {
@@ -466,7 +467,7 @@ function loginLines(logins) {
 export function modelSetup(spec, harness) {
   return definitions([
     ["Name", inline(spec.harness)], ["Program", inline(harness.harness + " " + harness.version)], ["Model", inline(harness.model)],
-    ["Address", inline(modelAddress(harness))], ["Login", inline(harness.login)],
+    ["Address", inline(modelAddress(harness))], ["Login", harness.login ? inline(harness.login) : "none"],
     ["Settings", harness.config ? block(JSON.stringify(harness.config, null, 2), "code") : "none"],
   ]);
 }

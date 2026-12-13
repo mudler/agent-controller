@@ -127,6 +127,7 @@ pages.
 |---|---|---|
 | `GET /v1/whoami` | any token | Name and scopes of the token |
 | `GET /v1/harness-versions` | `runs:read` | Installed harness versions |
+| `GET /v1/opencode-models` | `runs:read` | Allowed model IDs for [OpenCode Go and free profiles](docs/logins.md#opencode) |
 | `POST /v1/profiles?dryRun=true` | `profiles:write` and `runs:read` | Check a profile before it exists. The body may describe the harness profile and the metadata of logins that come with it. Nothing is saved |
 | `POST /v1/harnesses?dryRun=true` | `profiles:write` | Check a harness profile |
 | `POST /v1/logins/check` | `logins:write` | Ask GitHub about a token and one repository, with `{"value": "...", "repository": "owner/name"}` |

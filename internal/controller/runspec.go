@@ -158,7 +158,7 @@ type RunSpecLogin struct {
 // RunSpecLogins holds the logins of a run.
 type RunSpecLogins struct {
 	GitHub RunSpecLogin `json:"github"`
-	Model  RunSpecLogin `json:"model"`
+	Model  RunSpecLogin `json:"model,omitzero"`
 }
 
 // RunSpecEgress is the egress of a run.
@@ -228,7 +228,10 @@ func Resolve(
 	if githubLogin == nil || githubLogin.Spec.Kind != v1alpha1.LoginGitHubToken {
 		return nil, errors.New("github login missing or not a github-token")
 	}
-	if modelLogin == nil || modelLogin.Name != h.Spec.Login {
+	var model RunSpecLogin
+	if modelLogin != nil && h.Spec.Login != "" && modelLogin.Name == h.Spec.Login {
+		model = RunSpecLogin{Name: modelLogin.Name, Kind: string(modelLogin.Spec.Kind)}
+	} else if modelLogin != nil || !policy.AnonymousModel(&h.Spec) {
 		return nil, errors.New("model login missing or not the harness login")
 	}
 	repo := prof.Spec.Repos[0]
@@ -273,7 +276,7 @@ func Resolve(
 		},
 		Logins: RunSpecLogins{
 			GitHub: RunSpecLogin{Name: githubLogin.Name, Kind: string(githubLogin.Spec.Kind)},
-			Model:  RunSpecLogin{Name: modelLogin.Name, Kind: string(modelLogin.Spec.Kind)},
+			Model:  model,
 		},
 		Egress: RunSpecEgress{Mode: string(prof.Spec.Egress.Mode), Hosts: policy.RunHosts(&prof.Spec, &h.Spec)},
 		Budget: RunSpecBudget{SessionSeconds: prof.Spec.Budget.SessionSeconds, Iterations: prof.Spec.Budget.Iterations},

@@ -96,7 +96,7 @@ func ParseHarnessVersions(s string) (map[v1alpha1.HarnessKind][]string, error) {
 			return nil, fmt.Errorf("--harness-versions: %q is not kind=version", part)
 		}
 		k := v1alpha1.HarnessKind(kind)
-		if k != v1alpha1.HarnessNib && k != v1alpha1.HarnessClaudeCode && k != v1alpha1.HarnessCodex {
+		if k != v1alpha1.HarnessNib && k != v1alpha1.HarnessClaudeCode && k != v1alpha1.HarnessCodex && k != v1alpha1.HarnessOpenCode {
 			return nil, fmt.Errorf("--harness-versions: unknown harness kind %q", kind)
 		}
 		if !slices.Contains(out[k], version) {

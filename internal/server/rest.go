@@ -28,6 +28,7 @@ func newHandler(s *Store, tokens TokenStore, logs LogStreamer, sessions *session
 	v1.HandleFunc("GET /v1/whoami", api.whoami)
 	v1.HandleFunc("GET /v1/policy", api.getPolicy)
 	v1.HandleFunc("GET /v1/harness-versions", api.harnessVersions)
+	v1.HandleFunc("GET /v1/opencode-models", api.openCodeModels)
 	v1.HandleFunc("GET /v1/profiles", api.listProfiles)
 	v1.HandleFunc("POST /v1/profiles", api.createProfile)
 	v1.HandleFunc("GET /v1/profiles/{name}", api.getProfile)

@@ -233,7 +233,7 @@ func (r *QueueReconciler) admit(ctx context.Context, run *v1alpha1.AgentRun) err
 	// Resolve from the objects that were just checked. Reading them again
 	// could return settings that nobody approved.
 	h, gh := env.Harnesses[prof.Spec.Harness], env.Logins[prof.Spec.GitHub]
-	if h == nil || gh == nil || env.Logins[h.Spec.Login] == nil {
+	if h == nil || gh == nil || (h.Spec.Login != "" && env.Logins[h.Spec.Login] == nil) {
 		return errNotAdmissible
 	}
 	spec, err := Resolve(r.Cfg, run, prof, h, gh, env.Logins[h.Spec.Login], env.Logins)

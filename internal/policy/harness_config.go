@@ -25,9 +25,13 @@ const (
 )
 
 // ValidateHarnessConfig checks the harness-specific config. Unknown keys are
-// errors. A nil config is valid.
+// errors. OpenCode requires a provider.
 func ValidateHarnessConfig(kind v1alpha1.HarnessKind, raw *apiextensionsv1.JSON) Errors {
 	var errs Errors
+	if kind == v1alpha1.HarnessOpenCode {
+		_, errs := openCodeProvider(raw)
+		return errs
+	}
 	if raw == nil || len(bytes.TrimSpace(raw.Raw)) == 0 || string(bytes.TrimSpace(raw.Raw)) == "null" {
 		return nil
 	}

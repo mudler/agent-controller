@@ -52,11 +52,17 @@ func isAnthropicAPI(endpoint string) bool {
 		(u.Port() == "" || u.Port() == "443")
 }
 
-// ModelEndpoint returns the origin to check for a Codex subscription.
+// ModelEndpoint returns the origin that policy and egress must allow.
 // The launcher receives an empty endpoint so the CLI uses its own default.
 func ModelEndpoint(h *v1alpha1.HarnessProfileSpec) string {
 	if h.Harness == v1alpha1.HarnessCodex && h.Endpoint == "" {
 		return "https://chatgpt.com"
+	}
+	if h.Harness == v1alpha1.HarnessOpenCode {
+		provider, _ := openCodeProvider(h.Config)
+		if origin := openCodeOrigin(provider); origin != "" {
+			return origin
+		}
 	}
 	return h.Endpoint
 }
@@ -76,6 +82,10 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	versions := env.HarnessVersions[h.Harness]
 	if !slices.Contains(versions, h.Version) {
 		errs.add("version", "not installed in the runner image", versions...)
+	}
+	if h.Harness == v1alpha1.HarnessOpenCode {
+		errs = append(errs, validateOpenCode(env, h)...)
+		return errs.orNil()
 	}
 	if strings.TrimSpace(h.Model) == "" {
 		errs.add("model", "must not be empty")
@@ -234,7 +244,7 @@ func validateEgress(env Env, p *v1alpha1.AgentProfileSpec, harness *v1alpha1.Har
 			}
 		}
 		if harness != nil {
-			if host, err := endpointHost(harness.Spec.Endpoint, pol.AllowInsecureEndpoints); err == nil && !slices.Contains(pol.Egress.Hosts, host) {
+			if host, err := endpointHost(ModelEndpoint(&harness.Spec), pol.AllowInsecureEndpoints); err == nil && !slices.Contains(pol.Egress.Hosts, host) {
 				errs.add("harness", "endpoint host "+host+" not in policy egress hosts", pol.Egress.Hosts...)
 			}
 		}

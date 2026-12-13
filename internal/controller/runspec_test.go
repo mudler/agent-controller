@@ -275,3 +275,65 @@ func TestCodexRun(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenCodeAnonymousRun(t *testing.T) {
+	versions, err := ParseHarnessVersions("nib=v0.14.2,opencode=1.19.6")
+	if err != nil || !slices.Contains(versions[v1alpha1.HarnessOpenCode], "1.19.6") {
+		t.Fatalf("versions %v, %v", versions, err)
+	}
+	gh, model := exampleLogins()
+	h := exampleHarness()
+	h.Spec = v1alpha1.HarnessProfileSpec{Harness: v1alpha1.HarnessOpenCode, Version: "1.19.6", Model: "iceman-free", Config: &apiextensionsv1.JSON{Raw: []byte(`{"provider":"free"}`)}}
+	spec, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(spec.Logins)
+	if err != nil || bytes.Contains(b, []byte(`"model"`)) || !slices.Contains(spec.Egress.Hosts, "opencode.ai:443") || spec.Harness.Endpoint != "" || string(spec.Harness.Config) != string(h.Spec.Config.Raw) {
+		t.Fatalf("unexpected run %+v, %v", spec, err)
+	}
+	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, model, nil); err == nil {
+		t.Fatal("accepted unexpected model login")
+	}
+	h.Spec.Config.Raw = []byte(`{"provider":"go"}`)
+	if _, err := Resolve(exampleConfig(), exampleRun(), exampleProfile(), h, gh, nil, nil); err == nil {
+		t.Fatal("missing Go login")
+	}
+}
+
+func TestOpenCodeConcurrentLoginReuse(t *testing.T) {
+	gh, key := exampleLogins()
+	subscription := key.DeepCopy()
+	subscription.Name = "subscription"
+	subscription.Spec.Kind = v1alpha1.LoginCodexCredentials
+	for _, tc := range []struct {
+		provider, model, endpoint, host string
+		login                           *v1alpha1.Login
+	}{
+		{"chatgpt", "gpt-5.3-codex", "", "chatgpt.com:443", subscription},
+		{"go", "glm-5.3", "", "opencode.ai:443", key},
+		{"localai", "org/local", "http://models.example.com:8080", "models.example.com:8080", key},
+		{"openai-compatible", "org/chat", "https://models.example.com/v1", "models.example.com:443", key},
+	} {
+		h := exampleHarness()
+		h.Spec = v1alpha1.HarnessProfileSpec{
+			Harness: v1alpha1.HarnessOpenCode, Version: "1.19.6", Model: tc.model,
+			Endpoint: tc.endpoint, Login: tc.login.Name,
+			Config: &apiextensionsv1.JSON{Raw: []byte(`{"provider":"` + tc.provider + `"}`)},
+		}
+		for _, name := range []string{"first", "second"} {
+			t.Run(tc.provider+"-"+name, func(t *testing.T) {
+				t.Parallel()
+				run := exampleRun()
+				run.Name = name
+				spec, err := Resolve(exampleConfig(), run, exampleProfile(), h, gh, tc.login, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if spec.Logins.Model.Name != tc.login.Name || spec.Logins.Model.Kind != string(tc.login.Spec.Kind) || !slices.Contains(spec.Egress.Hosts, tc.host) || spec.Harness.Endpoint != tc.endpoint || spec.Harness.Model != tc.model {
+					t.Fatalf("wrong provider or login: %+v", spec)
+				}
+			})
+		}
+	}
+}

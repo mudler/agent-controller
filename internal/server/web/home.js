@@ -2,19 +2,19 @@
 
 import { api, path } from "./api.js";
 import { h, icon, inline, quoted } from "./dom.js";
-import { ANTHROPIC, CHATGPT, modelAddress, ago, canRun, clock, cronText, duration, KINDS, loginHealth, phaseOf, plural, policyLines, runsOf, started, took, usersOf, when, hostOf, taskOf } from "./model.js";
+import { ANTHROPIC, CHATGPT, OPENCODE, modelAddress, ago, canRun, clock, cronText, duration, KINDS, loginHealth, phaseOf, plural, policyLines, runsOf, started, took, usersOf, when, hostOf, taskOf } from "./model.js";
 import { badge, buttonLink, card, chip, copyable, dialog, button, header, link, route } from "./ui.js";
 import { reasonShort } from "./runs.js";
 import { changeWords } from "./workers.js";
 
 export function policyTiles(policy) {
   const endpoints = policy.modelEndpoints || [];
-  const own = endpoints.filter((e) => e !== ANTHROPIC && e !== CHATGPT);
+  const own = endpoints.filter((e) => e !== ANTHROPIC && e !== CHATGPT && e !== OPENCODE);
   const limits = policy.limits;
   const ssh = (policy.ssh && policy.ssh.destinations) || [];
   const open = policy.egress && policy.egress.allowAll;
   const models = [endpoints.includes(ANTHROPIC) && "Claude", endpoints.includes(CHATGPT) && "ChatGPT",
-    own.length > 0 && plural(own.length, "own model")].filter(Boolean).join(", ") || "No model yet";
+    endpoints.includes(OPENCODE) && "OpenCode", own.length > 0 && plural(own.length, "own model")].filter(Boolean).join(", ") || "No model yet";
   const tile = (yes, title, text) => h("div", { class: "fact" }, icon(yes ? "check" : "x", yes ? "ok" : "muted-icon"),
     h("div", null, h("strong", null, title), h("p", { class: "muted small" }, inline(text))));
   return h("div", { class: "facts" },
@@ -58,7 +58,7 @@ function firstVisit(ctx, data) {
       h("h2", null, "You will need"),
       h("ul", { class: "needs" },
         h("li", null, icon("key"), h("span", null, "A GitHub token for the repository. The next page says exactly which permissions to give it.")),
-        h("li", null, icon("bot"), h("span", null, "A model: a ChatGPT subscription with Codex, a Claude subscription (run ", h("code", null, "claude setup-token"), ") or the address of your own OpenAI-compatible server.")),
+        h("li", null, icon("bot"), h("span", null, "A model: an OpenCode provider, a ChatGPT subscription with Codex, a Claude subscription (run ", h("code", null, "claude setup-token"), ") or the address of your own OpenAI-compatible server.")),
         h("li", null, icon("check"), h("span", null, "Nothing else. Machines over SSH, a git identity, schedules and limits are optional and can wait.")))),
     policyCard(data));
 }

@@ -134,6 +134,7 @@ func TestUIFilesKeepTheRules(t *testing.T) {
 // owner follows and values of the API.
 func TestUILoadsNothingFromOutside(t *testing.T) {
 	allowed := map[string]bool{
+		"https://opencode.ai":       true,
 		"https://api.openai.com/v1": true, "https://chatgpt.com": true, "https://api.anthropic.com": true, "https://github.com/settings/personal-access-tokens/new": true,
 		"https://llm.example.com/v1": true, "http://www.w3.org/2000/svg": true,
 	}
