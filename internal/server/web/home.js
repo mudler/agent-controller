@@ -2,19 +2,19 @@
 
 import { api, path } from "./api.js";
 import { h, icon, inline, quoted } from "./dom.js";
-import { ago, canRun, clock, cronText, duration, KINDS, loginHealth, phaseOf, plural, policyLines, runsOf, started, took, usersOf, when, hostOf, taskOf } from "./model.js";
+import { ANTHROPIC, CHATGPT, modelAddress, ago, canRun, clock, cronText, duration, KINDS, loginHealth, phaseOf, plural, policyLines, runsOf, started, took, usersOf, when, hostOf, taskOf } from "./model.js";
 import { badge, buttonLink, card, chip, copyable, dialog, button, header, link, route } from "./ui.js";
 import { reasonShort } from "./runs.js";
 import { changeWords } from "./workers.js";
 
 export function policyTiles(policy) {
-  const claude = (policy.modelEndpoints || []).includes("https://api.anthropic.com");
-  const own = (policy.modelEndpoints || []).filter((e) => e !== "https://api.anthropic.com");
+  const endpoints = policy.modelEndpoints || [];
+  const own = endpoints.filter((e) => e !== ANTHROPIC && e !== CHATGPT);
   const limits = policy.limits;
   const ssh = (policy.ssh && policy.ssh.destinations) || [];
   const open = policy.egress && policy.egress.allowAll;
-  const models = claude && own.length ? "Claude, and " + (own.length === 1 ? "one own model" : own.length + " own models")
-    : claude ? "Claude" : own.length ? plural(own.length, "own model") : "No model yet";
+  const models = [endpoints.includes(ANTHROPIC) && "Claude", endpoints.includes(CHATGPT) && "ChatGPT",
+    own.length > 0 && plural(own.length, "own model")].filter(Boolean).join(", ") || "No model yet";
   const tile = (yes, title, text) => h("div", { class: "fact" }, icon(yes ? "check" : "x", yes ? "ok" : "muted-icon"),
     h("div", null, h("strong", null, title), h("p", { class: "muted small" }, inline(text))));
   return h("div", { class: "facts" },
@@ -58,7 +58,7 @@ function firstVisit(ctx, data) {
       h("h2", null, "You will need"),
       h("ul", { class: "needs" },
         h("li", null, icon("key"), h("span", null, "A GitHub token for the repository. The next page says exactly which permissions to give it.")),
-        h("li", null, icon("bot"), h("span", null, "A model: a Claude subscription (run ", h("code", null, "claude setup-token"), ") or the address of your own OpenAI-compatible server.")),
+        h("li", null, icon("bot"), h("span", null, "A model: a ChatGPT subscription with Codex, a Claude subscription (run ", h("code", null, "claude setup-token"), ") or the address of your own OpenAI-compatible server.")),
         h("li", null, icon("check"), h("span", null, "Nothing else. Machines over SSH, a git identity, schedules and limits are optional and can wait.")))),
     policyCard(data));
 }
@@ -124,7 +124,7 @@ async function needsList(ctx, data) {
       : health.key === "expired" ? "expired " + ago(login.expiresAt) : "expires " + health.text.replace("Expires ", "");
     items.push({
       tone: health.key === "expiring" ? "warn" : "err", iconName: "key", to: "/logins?rotate=" + encodeURIComponent(login.name),
-      title: ["The " + (/^(Claude|GitHub|SSH)/.test(kind) ? kind : kind.toLowerCase()) + " ", quoted(login.name), " " + verb],
+      title: ["The " + (/^(Codex|Claude|GitHub|SSH)/.test(kind) ? kind : kind.toLowerCase()) + " ", quoted(login.name), " " + verb],
       shortTitle: login.name + (health.key === "rejected" ? " was refused" : health.key === "expired" ? " expired" : " expires soon"),
       text: [used + (health.key === "expiring" ? ". Rotate it before then." : users.length ? " and cannot run until you replace it." : ".")],
       short: [users.length ? users.join(", ") + (health.key === "expiring" ? " uses it" : " cannot run") : "not in use"],
@@ -138,12 +138,12 @@ async function needsList(ctx, data) {
     const to = route("workers", worker.name);
     if (state.key === "blocked") {
       const lines = policyLines(data.policy, harness && harness.spec, worker.spec);
-      const noEndpoint = harness && data.policy && !(data.policy.modelEndpoints || []).includes(harness.spec.endpoint);
+      const noEndpoint = harness && data.policy && !(data.policy.modelEndpoints || []).includes(modelAddress(harness.spec));
       items.push({
         tone: "err", iconName: "shield", to,
         title: [worker.name + " cannot run: " + (noEndpoint ? "the policy does not allow its model address" : "the policy does not allow something it asks for")],
         shortTitle: worker.name + " blocked",
-        text: noEndpoint ? ["Its model is at ", inline(harness.spec.endpoint), ". The policy lives in Git, so someone must add the address there."]
+        text: noEndpoint ? ["Its model is at ", inline(modelAddress(harness.spec)), ". The policy lives in Git, so someone must add the address there."]
           : [inline((worker.problems || []).map((p) => p.field + ": " + p.reason).join("; "))],
         short: [noEndpoint ? "model address not in the policy" : "not allowed by the policy"],
         actions: [lines ? button("Show what to add", { size: "sm", onPress: () => showPolicyLines(worker.name, lines) }) : buttonLink("Open", to, { size: "sm" })],

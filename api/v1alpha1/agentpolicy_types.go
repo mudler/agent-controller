@@ -6,11 +6,12 @@ import (
 )
 
 // HarnessKind names a harness implementation in the runner image.
-// +kubebuilder:validation:Enum=nib;claude-code
+// +kubebuilder:validation:Enum=nib;claude-code;codex
 type HarnessKind string
 
 const (
 	HarnessNib        HarnessKind = "nib"
+	HarnessCodex      HarnessKind = "codex"
 	HarnessClaudeCode HarnessKind = "claude-code"
 )
 

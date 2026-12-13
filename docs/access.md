@@ -217,7 +217,7 @@ Rules:
 The launcher and the harnesses manage these paths, so a file cannot be one of
 them, below one or above one: `.ssh`, `.gitconfig`, `.config/git`,
 `.config/gh`, `.config/nib`, `.config/wiz`, `.nib`, `.nib.yaml`, `.wiz`,
-`.wiz.yaml`, `.claude.json`, `.curlrc`, `.wgetrc`, `.config/curlrc` and
+`.wiz.yaml`, `.codex`, `.claude.json`, `.curlrc`, `.wgetrc`, `.config/curlrc` and
 `.claude`. Below `.claude` only `CLAUDE.md`, `skills/`, `commands/`, `agents/`
 and `rules/` are allowed.
 

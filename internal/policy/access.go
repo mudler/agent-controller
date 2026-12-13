@@ -119,6 +119,7 @@ var reservedHome = []string{
 	".nib.yaml",
 	".wiz",
 	".wiz.yaml",
+	".codex",
 	".claude",
 	".claude.json",
 	".curlrc",

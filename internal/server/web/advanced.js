@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { block, h, inline } from "./dom.js";
 import { policyTiles } from "./home.js";
-import { usersOf } from "./model.js";
+import { modelAddress, usersOf } from "./model.js";
 import { callout, card, copyable, definitions, empty, header, link, route, table } from "./ui.js";
 
 // yaml writes a value of the API as YAML. Strings that could be read as
@@ -34,7 +34,7 @@ export async function advancedBody(data, worker) {
   const logins = [...new Set(names.filter(Boolean))].map((n) => data.login.get(n)).filter(Boolean);
   const rows = [
     ["AgentProfile", inline(worker.name), "the worker"],
-    harness && ["HarnessProfile", inline(harness.name), ["the model setup: ", inline(harness.spec.harness + " " + harness.spec.version + ", model " + harness.spec.model + ", endpoint " + harness.spec.endpoint)]],
+    harness && ["HarnessProfile", inline(harness.name), ["the model setup: ", inline(harness.spec.harness + " " + harness.spec.version + ", model " + harness.spec.model + ", endpoint " + modelAddress(harness.spec))]],
     ...logins.map((l) => ["Login", inline(l.name), inline(l.kind + (l.repos && l.repos.length ? ", repos " + l.repos.join(", ") : "") + (l.destinations ? ", " + l.destinations.join(", ") : ""))]),
   ].filter(Boolean);
   const status = { version: worker.status.version, conditions: (worker.status.conditions || []).map((c) => ({ type: c.type, status: c.status, reason: c.reason, message: c.message || undefined })) };

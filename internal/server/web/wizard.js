@@ -2,7 +2,7 @@
 
 import { api, path } from "./api.js";
 import { block, h, icon, inline, quoted } from "./dom.js";
-import { ago, ANTHROPIC, cronText, freeName, GITHUB_HOSTS, hostOf, modelName, NAME, parallelError, parallelHelp, persistence, plural, policyLines, usersOf, loginHealth, validSlug } from "./model.js";
+import { ago, ANTHROPIC, CHATGPT, cronText, freeName, GITHUB_HOSTS, hostOf, modelName, NAME, parallelError, parallelHelp, persistence, plural, policyLines, usersOf, loginHealth, validSlug } from "./model.js";
 import { button, buttonLink, callout, card, checkbox, chip, copyable, counter, definitions, disclosure, errorText, field, header, input, nav, radio, route, secret, select, table, textarea } from "./ui.js";
 import { githubCheck, MORE_PERMISSIONS, PERMISSIONS, valueInput } from "./secrets.js";
 import { modelSetup, permissions, scheduleFields, startRun } from "./workers.js";
@@ -17,8 +17,8 @@ export function newDraft() {
     repos: [],
     // GitHub access. login is a saved one, or "" for a new token.
     github: { login: null, token: "", scope: "only", name: "", note: "", check: null },
-    // Model: kind is claude or own; login is a saved one, or "" for new.
-    model: { kind: "claude", login: null, token: "", file: null, claudeModel: "sonnet", address: "", name: "", key: "" },
+    // Model login is a saved name, or "" for a new login.
+    model: { kind: "claude", login: null, token: "", file: null, claudeModel: "sonnet", codexVersion: "", address: "", name: "", key: "" },
     prompt: null,
     names: {},
     network: { open: false, hosts: "" },
@@ -65,8 +65,23 @@ function nameOf(draft, data, repo) {
 const githubName = (draft, data) => draft.github.login || draft.github.name ||
   (draft.github.name = freeName("github-" + (owners(draft)[0] || "token"), new Set(data.logins.map((l) => l.name))));
 
+const program = (kind) => ({ own: "nib", claude: "claude-code", codex: "codex", "codex-key": "codex" })[kind];
+
+function modelSpec(m, versions) {
+  const harness = program(m.kind);
+  const version = (harness === "codex" && m.codexVersion) || (versions[harness] || [])[0] || "";
+  if (m.kind === "claude") {
+    return { harness, version, model: m.claudeModel, endpoint: ANTHROPIC, config: { tools: CLAUDE_TOOLS } };
+  }
+  const spec = { harness, version, model: m.name.trim() };
+  if (m.kind !== "codex") {
+    spec.endpoint = m.address.trim();
+  }
+  return spec;
+}
+
 // plan is everything the answers would create, as the API would receive it.
-function plan(draft, data, versions) {
+export function plan(draft, data, versions) {
   const logins = [];
   const taken = new Set(data.logins.map((l) => l.name).filter((n) => !draft.made.logins.has(n)));
   const github = githubName(draft, data);
@@ -81,21 +96,20 @@ function plan(draft, data, versions) {
   }
 
   const m = draft.model;
-  let harness;
   let modelLogin = m.login;
-  if (m.kind === "own") {
-    if (!modelLogin) {
+  if (!modelLogin) {
+    if (m.kind === "codex") {
+      modelLogin = freeName("codex-file", taken);
+      logins.push({ name: modelLogin, body: { kind: "codex-credentials", valueBase64: m.file.base64 } });
+    } else if (m.kind === "claude") {
+      modelLogin = freeName(m.file ? "claude-file" : "claude-subscription", taken);
+      logins.push({ name: modelLogin, body: m.file ? { kind: "claude-credentials", valueBase64: m.file.base64 } : { kind: "claude-setup-token", value: m.token.trim() } });
+    } else {
       modelLogin = freeName("model-" + hostOf(m.address.trim()).split(":")[0], taken);
       logins.push({ name: modelLogin, body: { kind: "model-api-key", value: m.key.trim() } });
     }
-    harness = { harness: "nib", version: (versions.nib || [])[0] || "", model: m.name.trim(), endpoint: m.address.trim(), login: modelLogin };
-  } else {
-    if (!modelLogin) {
-      modelLogin = freeName(m.file ? "claude-file" : "claude-subscription", taken);
-      logins.push({ name: modelLogin, body: m.file ? { kind: "claude-credentials", valueBase64: m.file.base64 } : { kind: "claude-setup-token", value: m.token.trim() } });
-    }
-    harness = { harness: "claude-code", version: (versions["claude-code"] || [])[0] || "", model: m.claudeModel, endpoint: ANTHROPIC, login: modelLogin, config: { tools: CLAUDE_TOOLS } };
   }
+  const harness = { ...modelSpec(m, versions), login: modelLogin };
 
   const ssh = [];
   const destinations = words(draft.ssh.destinations);
@@ -110,9 +124,9 @@ function plan(draft, data, versions) {
 
   // The same model setup is shared instead of made again.
   const same = [...data.harnesses.values()].find((x) => x.spec.harness === harness.harness && x.spec.version === harness.version &&
-    x.spec.model === harness.model && x.spec.endpoint === harness.endpoint && x.spec.login === harness.login &&
+    x.spec.model === harness.model && (x.spec.endpoint || "") === (harness.endpoint || "") && x.spec.login === harness.login &&
     JSON.stringify(x.spec.config || null) === JSON.stringify(harness.config || null));
-  const harnessName = same ? same.name : freeName((m.kind === "own" ? "" : "claude-") + harness.model, new Set(data.harnesses.keys()));
+  const harnessName = same ? same.name : freeName((m.kind === "own" ? "" : m.kind === "claude" ? "claude-" : "codex-") + harness.model, new Set(data.harnesses.keys()));
   const newHarness = same ? null : { name: harnessName, spec: harness };
 
   const limits = draft.limits;
@@ -279,7 +293,9 @@ function summary(draft) {
     const github = draft.step < 1 ? "…" : draft.github.login ? "saved token “" + draft.github.login + "”" : "new token “" + draft.github.name + "”";
     let model = "…";
     if (draft.step >= 1) {
-      model = m.kind === "own" ? (m.name || "your model") + (m.address ? " at " + hostOf(m.address) : "") : modelName({ harness: "claude-code", model: m.claudeModel }) + (m.login ? ", login “" + m.login + "”" : "");
+      const spec = modelSpec(m, {});
+      model = modelName({ ...spec, model: spec.model || "your model" }) +
+        (spec.endpoint && m.kind !== "claude" ? " at " + hostOf(spec.endpoint) : "") + (m.login ? ", login “" + m.login + "”" : "");
     }
     // The words of the page around names and the owner's own typing.
     body.replaceChildren(definitions([["Repository", repo], ["GitHub", github], ["Model", model], ["Extras", extras.length ? extras.join(", ") : "…"]]));
@@ -434,6 +450,10 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
   const choose = (kind) => {
     if (m.kind !== kind) {
       m.kind = kind;
+      m.useFile = false;
+      m.key = "";
+      m.address = "";
+      m.name = "";
       m.login = null;
       m.file = null;
       paint();
@@ -467,6 +487,9 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
       }
       const reader = new FileReader();
       reader.onload = () => {
+        if (!upload.isConnected || upload.files[0] !== f) {
+          return;
+        }
         m.file = { base64: String(reader.result).split(",", 2)[1] || "", name: f.name };
         // The chosen file replaces a saved login.
         m.login = "";
@@ -502,14 +525,14 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
   const next = button("Continue", { kind: "primary", after: "arrow" });
   const checkPolicy = () => {
     const spec = { egress: { mode: draft.network.open ? "all" : "allowlist", extraHosts: [] } };
-    const harness = m.kind === "own" ? { harness: "nib", endpoint: m.address.trim() } : { harness: "claude-code", endpoint: ANTHROPIC };
-    const lines = harness.endpoint ? policyLines(policy, harness, spec) : "";
+    const harness = modelSpec(m, versions);
+    const lines = harness.endpoint || m.kind === "codex" ? policyLines(policy, harness, spec) : "";
     warning.replaceChildren();
     next.querySelector("span").textContent = lines ? "Continue anyway" : "Continue";
     if (!policy) {
       warning.append(callout("err", "alert", h("strong", null, "There is no policy yet."), " Nothing can be created until whoever runs the cluster adds one."));
     } else if (lines) {
-      warning.append(callout("warn", "warning", h("strong", null, m.kind === "own" ? "Your policy does not allow this address yet." : "Your policy does not allow Claude yet."),
+      warning.append(callout("warn", "warning", h("strong", null, "Your policy does not allow this model setup yet."),
         h("p", null, "Workers may only use model addresses listed in the policy, and the policy is kept in Git, not here. Ask whoever manages the cluster to add these lines, then press Check again."),
         copyable(lines, button("Check again", { size: "sm", iconName: "refresh", onPress: async () => {
           data.policy = await api("GET", "/v1/policy").catch(() => null);
@@ -521,23 +544,65 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
     }
   };
 
+  const modelFields = () => [
+    field("Model", input({ value: m.name, placeholder: "the model name the server knows", on: { input: (e) => {
+      m.name = e.target.value;
+      refreshSummary();
+    } } })),
+    program(m.kind) === "codex" && field("Codex version", select((versions.codex || []).map((v) => [v, v]),
+      modelSpec(m, versions).version, { on: { change: (e) => (m.codexVersion = e.target.value) } })),
+  ];
+
+  const codexBody = () => {
+    const files = saved("codex-credentials");
+    if (m.login === null) {
+      m.login = files.length ? files[0].name : "";
+      refreshSummary();
+    }
+    const chooseFile = valueInput("codex-credentials", { onInput: async () => {
+      message.replaceChildren();
+      m.file = null;
+      const file = chooseFile.node.querySelector("input").files[0];
+      if (!file) {
+        return;
+      }
+      try {
+        const { valueBase64 } = await chooseFile.read();
+        if (chooseFile.node.isConnected && chooseFile.node.querySelector("input").files[0] === file) {
+          m.file = { base64: valueBase64, name: file.name };
+          paint();
+        }
+      } catch (err) {
+        message.replaceChildren(errorText(err));
+      }
+    } });
+    return h("div", { class: "model-body" },
+      files.length > 0 && field("Login", select([["", "Import auth.json"], ...files.map((l) => [l.name, l.name + " · " + loginHealth(l).text])], m.login,
+        { on: { change: (e) => {
+          m.login = e.target.value;
+          m.file = null;
+          paint();
+        } } })),
+      !m.login && chooseFile.node,
+      m.file && h("p", { class: "hint" }, "Chosen: ", inline(m.file.name)),
+      modelFields());
+  };
+
   const ownBody = () => {
     const keys = saved("model-api-key");
     if (m.login === null) {
       m.login = "";
     }
-    const address = input({ value: m.address, placeholder: "https://llm.example.com/v1", type: "url", on: { input: (e) => {
+    const codexKey = m.kind === "codex-key";
+    const address = input({ value: m.address, placeholder: codexKey ? "https://api.openai.com/v1" : "https://llm.example.com/v1", type: "url", on: { input: (e) => {
       m.address = e.target.value;
       refreshSummary();
       checkPolicy();
     } } });
-    const allowed = ((policy && policy.modelEndpoints) || []).filter((e) => e !== ANTHROPIC);
+    const allowed = ((policy && policy.modelEndpoints) || []).filter((e) => e !== ANTHROPIC && e !== CHATGPT && (!codexKey || e.startsWith("https://")));
     return h("div", { class: "model-body" },
-      field("Address", address, ["The base URL that ends in /v1.", allowed.length ? [" The policy lists: ", inline(allowed.join(", "))] : null]),
-      field("Model", input({ value: m.name, placeholder: "the model name the server knows", on: { input: (e) => {
-        m.name = e.target.value;
-        refreshSummary();
-      } } })),
+      field("Address", address, [codexKey ? "Use the HTTPS base URL for the Responses API." : "The base URL that ends in /v1.", allowed.length ? [" The policy lists: ", inline(allowed.join(", "))] : null]),
+      modelFields(),
       keys.length > 0 && field("Key", select([["", "A new key"], ...keys.map((l) => [l.name, "Saved: " + l.name])], m.login, { on: { change: (e) => {
         m.login = e.target.value;
         paint();
@@ -547,19 +612,31 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
   };
 
   const claude = modelCard("claude", "Claude subscription", "Uses your Claude plan through Claude Code. Best for real code changes.", claudeBody);
+  const codex = modelCard("codex", "Codex with ChatGPT", "Use a saved subscription login or import auth.json. Workers cannot refresh the login.", codexBody);
+  const codexKey = modelCard("codex-key", "Codex with an API key", "Use a Responses API endpoint. API usage is billed separately from ChatGPT.", ownBody);
   const own = modelCard("own", "Your own model", "Any OpenAI-compatible server: LocalAI, vLLM, llama.cpp. You give its address, model name and key.", ownBody);
   checkPolicy();
 
   next.addEventListener("click", () => {
     message.replaceChildren();
     const fail = (text) => message.replaceChildren(errorText(new Error(text)));
-    const version = (versions[m.kind === "own" ? "nib" : "claude-code"] || [])[0];
-    if (!version) {
-      return fail("This installation has no " + (m.kind === "own" ? "nib" : "Claude Code") + " version.");
+    const { harness, version } = modelSpec(m, versions);
+    if (!(versions[harness] || []).includes(version)) {
+      return fail("Choose an installed version of " + harness + ".");
     }
-    if (m.kind === "own") {
+    if (m.kind === "codex") {
+      if (!m.login && !m.file) {
+        return fail("Choose a saved login or import auth.json.");
+      }
+      if (!m.name.trim()) {
+        return fail("Give the model name.");
+      }
+    } else if (m.kind !== "claude") {
       if (!/^https?:\/\/[^\s]+$/.test(m.address.trim()) || !m.name.trim()) {
         return fail("Give the address and the model name.");
+      }
+      if (m.kind === "codex-key" && !m.address.trim().startsWith("https://")) {
+        return fail("Codex requires an HTTPS address.");
       }
       if (!m.login && !m.key.trim()) {
         return fail("Give the key.");
@@ -574,7 +651,7 @@ function modelStep({ data, versions, draft, go, paint, refreshSummary }) {
 
   return [
     h("h2", null, "Which model should it think with?"),
-    claude, own,
+    claude, codex, codexKey, own,
     m.kind === "claude" && h("p", { class: "small" }, h("strong", null, "What the worker can do with this login. "),
       "The token is in the worker’s environment, so code that the worker runs can read it and send it to any address the worker can reach. The next step keeps the network small by default."),
     warning,

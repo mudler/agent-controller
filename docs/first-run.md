@@ -8,7 +8,8 @@ meet them.
 
 1. **A Login for GitHub** (`github-token`) that can read the repository. Test
    it in the UI before you save it.
-2. **A Login for the model** (`claude-credentials`, `claude-setup-token` or
+2. **A Login for the model** ([Codex](logins.md#codex) `codex-credentials`,
+   `claude-credentials`, `claude-setup-token` or
    `model-api-key`).
 3. **A model setup** (`HarnessProfile`) that uses the model Login. For Claude
    Code it must allow the tools a job needs (see
@@ -69,7 +70,7 @@ approval. The Settings tab says which of the two applies before you save.
 | `GitHubAuthFailed` | GitHub answered 401 to the token. | Rotate the `github-token` Login. |
 | `CloneFailed` | The launcher could not read the repository or clone it. The reason is the same for every failure other than a 401, and git's own message is not shown. | See [CloneFailed](#clonefailed). |
 | `BranchMismatch` | The default branch of the repository is not the branch of the worker. | Change the branch in the worker. |
-| `ModelLoginRejected` | The model refused the credential. | Rotate the model Login. A Claude login file expires after hours. |
+| `ModelLoginRejected` | The model refused the credential. | Rotate the model Login. For Codex, import a fresh sign-in into the same Login. |
 | `SSHHostKeyMismatch` | The server key does not match the pinned `known_hosts`. | Check the Login before you trust a new key. |
 
 ### CloneFailed

@@ -15,6 +15,7 @@ Only the owner writes Logins. Agent tokens never get the `logins:write` scope.
 |---|---|---|---|
 | `github-token` | `token` | `AgentProfile.spec.github` | A GitHub token. `repos` lists the repositories it may be used for: `owner/name`, `owner/*`, or `*` for all repositories. |
 | `model-api-key` | `api-key` | `HarnessProfile.spec.login` | The API key of a model endpoint. |
+| `codex-credentials` | `auth.json` | `HarnessProfile.spec.login` (harness `codex`) | A ChatGPT access token and account ID. See [Codex](#codex). |
 | `claude-credentials` | `credentials.json` | `HarnessProfile.spec.login` (harness `claude-code`) | The Claude Code login file, for example a Claude subscription. |
 | `claude-setup-token` | `token` | `HarnessProfile.spec.login` (harness `claude-code`) | The long-lived token that `claude setup-token` prints. See [Claude setup token](#claude-setup-token). |
 | `ssh-key` | `key`, `known_hosts` | `AgentProfile.spec.ssh` | A private key and the pinned host keys, for the `destinations` of the Login. See [access.md](access.md#ssh). |
@@ -26,7 +27,7 @@ Only the owner writes Logins. Agent tokens never get the `logins:write` scope.
 A Login is referenced by name, so many profiles can use the same Login:
 
 - Many `HarnessProfile` objects can name one `model-api-key`,
-  `claude-credentials` or `claude-setup-token` Login.
+  `codex-credentials`, `claude-credentials` or `claude-setup-token` Login.
 - Many `AgentProfile` objects can name one `github-token` Login, as long as
   each profile repository is in the Login's `repos`.
 
@@ -87,13 +88,14 @@ curl -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
   token sent by `echo` is stored without its newline. A value that is empty
   after this, or that has a space, line break or control character inside, is
   refused with status 400: paste only the token. The GitHub check trims the
-  same way. Other kinds are stored as sent: a key needs its last newline and
-  a file needs its exact bytes. kubectl does not trim.
+  same way. The API filters Codex sign-ins as described below. It stores
+  keys and other files as sent. kubectl does not trim.
 - To change only the metadata, send the same kind without a value.
 - Each change with a value sets `rotatedAt` and `rotatedBy`.
 - `expiresAt` (RFC 3339) records when the value stops working, and `""` removes
   it. For a `claude-credentials` file the server reads it from the file. It is
-  information only: nothing is blocked when it passes.
+  information only for Claude. For Codex, omit `expiresAt`. The server reads
+  the expiry from the access token and refuses expired sign-ins.
 
 ## Create or rotate a Login with kubectl
 
@@ -151,6 +153,55 @@ An `AgentProfile` is approved against the UID of its GitHub Login. A
 - Deleting and re-creating the `Login` object gives it a new UID. The owner
   must approve the profiles that use it again.
 - Pointing a `HarnessProfile` at another Login resets its approval.
+
+## Codex
+
+Install a worker with Codex CLI support. Add the installed version, for
+example `codex=0.177.4`, to `--harness-versions` on both the controller and
+server. Allow `codex` in `AgentPolicy.spec.harnesses`. Keep the existing
+versions and harnesses for other workers.
+
+Choose one Login for the model setup. Leave `config` empty.
+
+- For an API key, use `model-api-key` and set `endpoint` to an approved
+  HTTPS Responses API endpoint. Allow its host in the egress policy.
+- For a ChatGPT subscription, use `codex-credentials` and omit `endpoint`.
+  Allow `https://chatgpt.com` in `modelEndpoints` and `chatgpt.com:443` in
+  `egress.hosts`. The controller adds this host to the run allowlist.
+
+On the Logins page, choose **Codex login file** and select `auth.json`
+from a local Codex CLI signed in with ChatGPT. The browser sends only
+the access token and account ID. To use the API, select the same fields
+before upload. Set `AUTH_FILE` to the file name.
+
+```sh
+jq -c '{kind:"codex-credentials",
+  valueBase64:({tokens:(.tokens | {access_token, account_id})} | @base64)}' "$AUTH_FILE" |
+  curl -fsS -X PUT -H "Authorization: Bearer $OWNER_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @- \
+    "$SERVER_URL/v1/logins/codex-subscription"
+```
+
+Select the saved Login in the wizard or create a harness profile like this.
+Replace the model name with one available to your account.
+
+```yaml
+apiVersion: agents.mudler.dev/v1alpha1
+kind: HarnessProfile
+metadata:
+  name: codex-subscription
+spec:
+  harness: codex
+  version: "0.177.4"
+  model: example-model
+  login: codex-subscription
+```
+
+Only the local CLI refreshes the sign-in. Never copy a complete Codex
+login file into a Kubernetes Secret. Code in a worker can read the access
+token. Use a trusted repository and restrict network access. When the
+token expires, refresh the local sign-in and rotate the same Login.
+Runs do not switch to API billing.
 
 ## Claude subscription
 

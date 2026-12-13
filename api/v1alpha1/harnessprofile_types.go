@@ -6,6 +6,7 @@ import (
 )
 
 // HarnessProfileSpec selects a harness, its model and its model login.
+// +kubebuilder:validation:XValidation:rule="self.harness == 'codex' || has(self.endpoint)",message="endpoint is required for this harness"
 type HarnessProfileSpec struct {
 	Harness HarnessKind `json:"harness"`
 	// Version must match a harness version installed in the runner image.
@@ -13,12 +14,14 @@ type HarnessProfileSpec struct {
 	Version string `json:"version"`
 	// +kubebuilder:validation:MinLength=1
 	Model string `json:"model"`
-	// Endpoint is the model endpoint. Must be https unless the AgentPolicy
-	// allows insecure endpoints; http endpoints must carry an explicit port.
+	// Omit Endpoint for a Codex subscription. Otherwise it is required.
+	// Codex requires HTTPS. Other harnesses can use HTTP with an explicit
+	// port if the policy allows insecure endpoints.
 	// +kubebuilder:validation:Pattern=`^(https://|http://)`
-	Endpoint string `json:"endpoint"`
-	// Login names a Login of kind model-api-key, or, for the claude-code
-	// harness, claude-credentials or claude-setup-token.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+	// Login names a model-api-key Login or a subscription Login. Codex accepts
+	// codex-credentials. Claude Code accepts claude-credentials or claude-setup-token.
 	// +kubebuilder:validation:MinLength=1
 	Login string `json:"login"`
 	// Config holds harness settings. The schema depends on the harness kind.

@@ -2,7 +2,7 @@
 
 import { api, logs, path } from "./api.js";
 import { block, h, icon, inline, quoted, visible } from "./dom.js";
-import { ago, clock, duration, finished, KINDS, modelName, phaseOf, policyLines, shortRun, started, taskOf, took, when } from "./model.js";
+import { modelAddress, ago, clock, duration, finished, KINDS, modelName, phaseOf, policyLines, shortRun, started, taskOf, took, when } from "./model.js";
 import { button, buttonLink, callout, card, chip, copyable, definitions, disclosure, empty, errorText, header, link, nav, route, table, writtenNote } from "./ui.js";
 
 const SHORT = {
@@ -56,12 +56,13 @@ function explain(ctx, run, data) {
   switch (reason) {
     case "ModelLoginRejected": {
       const login = data.login.get(used.model);
+      const codex = login && login.kind === "codex-credentials";
       const claude = login && login.kind.startsWith("claude");
       const expired = login && login.expiresAt && new Date(login.expiresAt) < new Date(run.status.completionTime || Date.now());
       out.iconName = "key";
-      set(claude ? "Claude did not accept the login" : "The model server did not accept the key",
+      set(codex ? "Codex did not accept the login" : claude ? "Claude did not accept the login" : "The model server did not accept the key",
         ["The " + (login ? KINDS[login.kind].label : "login") + " ", quoted(used.model), expired ? " expired " + ago(login.expiresAt) + ". " : " was refused. ",
-          name + " cannot run until you replace it."], rotate(used.model));
+          codex ? "Sign in to Codex locally and rotate this login with the current auth.json." : name + " cannot run until you replace it."], rotate(used.model));
       // Said from inside the sandbox, where the code of the run also runs.
       out.tip = "The run itself reported this. If you do not trust its task or repository, check the login before you replace it." +
         (login && login.kind === "claude-credentials" ? " Tip: a Claude subscription token lasts about a year; login files expire in hours or days." : "");
@@ -86,10 +87,10 @@ function explain(ctx, run, data) {
       break;
     case "PolicyRefused": {
       const lines = worker ? policyLines(data.policy, harness && harness.spec, worker.spec) : "";
-      const noEndpoint = harness && data.policy && !(data.policy.modelEndpoints || []).includes(harness.spec.endpoint);
+      const noEndpoint = harness && data.policy && !(data.policy.modelEndpoints || []).includes(modelAddress(harness.spec));
       out.iconName = "shield";
       set(noEndpoint ? name + " may not use its model address" : name + " may not run with its settings",
-        noEndpoint ? ["The run was not started. The policy does not list ", inline(harness.spec.endpoint), ". Ask whoever manages the cluster to add it in Git."]
+        noEndpoint ? ["The run was not started. The policy does not list ", inline(modelAddress(harness.spec)), ". Ask whoever manages the cluster to add it in Git."]
           : ["The run was not started. ", inline(run.status.message || "")]);
       out.lines = lines;
       break;
@@ -153,7 +154,7 @@ function timeline(run, harness) {
   // The launcher marks the agent as started when it hands over to the
   // sandbox, which can still fail before the agent runs.
   for (const step of (s.steps || []).filter((x) => !(x.name === "harness-started" && BEFORE_WORK.includes(s.reason)))) {
-    const label = step.name === "harness-started" && harness ? (harness.spec.harness === "claude-code" ? "Claude Code started" : "Agent started") : STEPS[step.name] || step.name;
+    const label = step.name === "harness-started" && harness ? (harness.spec.harness === "codex" ? "Codex started" : harness.spec.harness === "claude-code" ? "Claude Code started" : "Agent started") : STEPS[step.name] || step.name;
     row(label, step.at, "ok");
   }
   if (finished(run)) {

@@ -2,7 +2,7 @@
 
 import { api, path } from "./api.js";
 import { block, h, icon, inline, marks, quoted, visible } from "./dom.js";
-import { active, ago, cronText, day, duration, KINDS, modelName, needsYou, NAME, otherRuns, parallelError, parallelHelp, parallelOf, persistence, phaseOf, plural, policyLines, runsOf, saveEffect, started, taskOf, took, waitReason, when } from "./model.js";
+import { modelAddress, active, ago, cronText, day, duration, KINDS, modelName, needsYou, NAME, otherRuns, parallelError, parallelHelp, parallelOf, persistence, phaseOf, plural, policyLines, runsOf, saveEffect, started, taskOf, took, waitReason, when } from "./model.js";
 import { button, buttonLink, callout, card, checkbox, chip, copyable, counter, definitions, dialog, disclosure, empty, errorText, field, header, input, link, nav, route, select, table, textarea, writtenNote } from "./ui.js";
 import { workerLine } from "./home.js";
 import { advancedBody } from "./advanced.js";
@@ -414,8 +414,8 @@ export function permissions(spec, harness, logins, hosts) {
   item("code", ["Work on ", inline(repo.slug), " (branch ", inline(repo.branch), ")"],
     "It gets the GitHub token ", quoted(spec.github), " and can do whatever GitHub lets that token do. ",
     gh && gh.repos && gh.repos.length ? ["The login allows ", inline(gh.repos.includes("*") ? "all repositories" : gh.repos.join(", ")), "."] : null);
-  item("bot", ["Think with ", inline(modelName(harness))], "Model login ", quoted(harness.login), ", at ", inline(harness.endpoint),
-    ". The key or token is in the worker’s environment, so code the worker runs can read it.");
+  item("bot", ["Think with ", inline(modelName(harness))], "Model login ", quoted(harness.login), ", at ", inline(modelAddress(harness)),
+    ". Code the worker runs can read the key or token.");
   if (spec.egress.mode === "all") {
     item("warning", "Send data to ANY public HTTPS address", "Open internet: any host on port 443.");
   } else {
@@ -466,7 +466,7 @@ function loginLines(logins) {
 export function modelSetup(spec, harness) {
   return definitions([
     ["Name", inline(spec.harness)], ["Program", inline(harness.harness + " " + harness.version)], ["Model", inline(harness.model)],
-    ["Address", inline(harness.endpoint)], ["Login", inline(harness.login)],
+    ["Address", inline(modelAddress(harness))], ["Login", inline(harness.login)],
     ["Settings", harness.config ? block(JSON.stringify(harness.config, null, 2), "code") : "none"],
   ]);
 }

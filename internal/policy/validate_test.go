@@ -7,6 +7,7 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
 	"github.com/mudler/agent-controller/api/v1alpha1"
@@ -640,5 +641,76 @@ func TestRepoAllowedAll(t *testing.T) {
 		if RepoAllowed(login("gh", v1alpha1.LoginGitHubToken, pattern), "example-org/one") {
 			t.Errorf("pattern %q matched", pattern)
 		}
+	}
+}
+
+func TestCodexPolicy(t *testing.T) {
+	env := testEnv()
+	h := testHarness()
+	h.Spec.Harness, h.Spec.Version, h.Spec.Config = v1alpha1.HarnessCodex, "0.177.4", nil
+	if findField(ValidateHarness(env, &h.Spec), "harness") == nil {
+		t.Fatal("accepted disabled harness")
+	}
+	pol := &env.Policy.Spec
+	pol.Harnesses = append(pol.Harnesses, v1alpha1.HarnessCodex)
+	env.HarnessVersions[v1alpha1.HarnessCodex] = []string{h.Spec.Version}
+	if errs := ValidateHarness(env, &h.Spec); errs != nil {
+		t.Fatal(errs)
+	}
+	apiEndpoint := h.Spec.Endpoint
+	h.Spec.Endpoint = "http://models.example.com:8080"
+	pol.ModelEndpoints = append(pol.ModelEndpoints, h.Spec.Endpoint)
+	pol.AllowInsecureEndpoints = true
+	if findField(ValidateHarness(env, &h.Spec), "endpoint") == nil {
+		t.Fatal("Codex over plain HTTP")
+	}
+	h.Spec.Endpoint = ""
+	if findField(ValidateHarness(env, &h.Spec), "endpoint") == nil {
+		t.Fatal("API key without endpoint")
+	}
+	h.Spec.Login = "subscription"
+	env.Logins[h.Spec.Login] = login(h.Spec.Login, v1alpha1.LoginCodexCredentials)
+	if findField(ValidateHarness(env, &h.Spec), "endpoint") == nil {
+		t.Fatal("ChatGPT origin bypassed policy")
+	}
+	pol.ModelEndpoints = append(pol.ModelEndpoints, "https://chatgpt.com")
+	env.Harnesses[h.Name] = h
+	p := testProfile()
+	if findField(ValidateProfile(env, p), "harness") == nil {
+		t.Fatal("missing ChatGPT egress")
+	}
+	p.Egress = v1alpha1.ProfileEgress{Mode: v1alpha1.EgressAll}
+	p.GitHub = "gh-all"
+	if findField(ValidateProfile(env, p), "harness") == nil {
+		t.Fatal("egress all bypassed ChatGPT host check")
+	}
+	p = testProfile()
+	pol.Egress.Hosts = append(pol.Egress.Hosts, "chatgpt.com:443")
+	if errs := ValidateProfile(env, p); errs != nil {
+		t.Fatal(errs)
+	}
+	env.Logins[h.Spec.Login].Status.ExpiresAt = &metav1.Time{}
+	if findField(ValidateHarness(env, &h.Spec), "login") == nil {
+		t.Fatal("expired subscription")
+	}
+	env.Logins[h.Spec.Login].Status.ExpiresAt = nil
+	h.Spec.Endpoint = apiEndpoint
+	if findField(ValidateHarness(env, &h.Spec), "endpoint") == nil {
+		t.Fatal("subscription with endpoint")
+	}
+	h.Spec.Endpoint = ""
+	h.Spec.Config = &apiextensionsv1.JSON{Raw: []byte(`{"provider":"other"}`)}
+	if findField(ValidateHarness(env, &h.Spec), "config.provider") == nil {
+		t.Fatal("provider override")
+	}
+	h.Spec.Config = nil
+	h.Spec.Harness = v1alpha1.HarnessNib
+	if findField(ValidateHarness(env, &h.Spec), "login") == nil {
+		t.Fatal("subscription on nib")
+	}
+	h.Spec.Harness = v1alpha1.HarnessCodex
+	h.Spec.Login = "claude-file"
+	if findField(ValidateHarness(env, &h.Spec), "login") == nil {
+		t.Fatal("Claude credentials on Codex")
 	}
 }

@@ -38,7 +38,7 @@ func TestUIPagesServed(t *testing.T) {
 	srv := uiServer(t)
 	for _, p := range []string{
 		"/", "/workers", "/workers/some-worker", "/workers/some-worker/approve", "/workers/some-worker/settings",
-		"/workers/%3Cscript%3E", "/add-worker", "/runs", "/runs/some-run", "/logins", "/add-login", "/add-login/ssh-key",
+		"/workers/%3Cscript%3E", "/add-worker", "/runs", "/runs/some-run", "/logins", "/add-login", "/add-login/ssh-key", "/add-login/codex-credentials",
 		"/policy", "/objects",
 	} {
 		resp, body := get(t, srv.URL+p)
@@ -134,7 +134,7 @@ func TestUIFilesKeepTheRules(t *testing.T) {
 // owner follows and values of the API.
 func TestUILoadsNothingFromOutside(t *testing.T) {
 	allowed := map[string]bool{
-		"https://api.anthropic.com": true, "https://github.com/settings/personal-access-tokens/new": true,
+		"https://api.openai.com/v1": true, "https://chatgpt.com": true, "https://api.anthropic.com": true, "https://github.com/settings/personal-access-tokens/new": true,
 		"https://llm.example.com/v1": true, "http://www.w3.org/2000/svg": true,
 	}
 	files, err := fs.Glob(webFiles, "web/*")

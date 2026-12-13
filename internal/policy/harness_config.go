@@ -39,6 +39,8 @@ func ValidateHarnessConfig(kind v1alpha1.HarnessKind, raw *apiextensionsv1.JSON)
 
 	var known map[string]func(json.RawMessage) Errors
 	switch kind {
+	case v1alpha1.HarnessCodex:
+	// No overrides. The login determines the provider.
 	case v1alpha1.HarnessNib:
 		known = map[string]func(json.RawMessage) Errors{
 			"tools":         nibTools,

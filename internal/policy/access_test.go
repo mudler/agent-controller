@@ -80,6 +80,7 @@ func TestHomePath(t *testing.T) {
 		".ssh", ".ssh/config", ".ssh/authorized_keys", ".SSH/config",
 		".gitconfig", ".config", ".config/git", ".config/git/config", ".config/git/hooks/pre-commit",
 		".config/gh/hosts.yml", ".config/nib/config.yaml", ".config/wiz/config.yaml",
+		".codex/auth.json", ".codex/config.toml",
 		".nib.yaml", ".wiz.yaml", ".nib/x", ".claude", ".claude.json", ".claude/settings.json",
 		".claude/settings.local.json", ".claude/.credentials.json", ".claude/hooks/x.sh",
 		".claude/plugins/p/x", ".claude/skills", ".curlrc", ".wgetrc", ".config/curlrc",

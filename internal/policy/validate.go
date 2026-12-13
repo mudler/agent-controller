@@ -52,6 +52,15 @@ func isAnthropicAPI(endpoint string) bool {
 		(u.Port() == "" || u.Port() == "443")
 }
 
+// ModelEndpoint returns the origin to check for a Codex subscription.
+// The launcher receives an empty endpoint so the CLI uses its own default.
+func ModelEndpoint(h *v1alpha1.HarnessProfileSpec) string {
+	if h.Harness == v1alpha1.HarnessCodex && h.Endpoint == "" {
+		return "https://chatgpt.com"
+	}
+	return h.Endpoint
+}
+
 // ValidateHarness checks a harness profile against the policy and logins.
 func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	var errs Errors
@@ -71,9 +80,10 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	if strings.TrimSpace(h.Model) == "" {
 		errs.add("model", "must not be empty")
 	}
-	if !slices.Contains(pol.ModelEndpoints, h.Endpoint) {
+	endpoint := ModelEndpoint(h)
+	if !slices.Contains(pol.ModelEndpoints, endpoint) {
 		errs.add("endpoint", "not in policy", pol.ModelEndpoints...)
-	} else if _, err := endpointHost(h.Endpoint, pol.AllowInsecureEndpoints); err != nil {
+	} else if _, err := endpointHost(endpoint, pol.AllowInsecureEndpoints && h.Harness != v1alpha1.HarnessCodex); err != nil {
 		errs.add("endpoint", err.Error())
 	}
 
@@ -84,6 +94,19 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 	case !ok:
 		errs.add("login", "login not found")
 	case login.Spec.Kind == v1alpha1.LoginModelAPIKey:
+		if h.Harness == v1alpha1.HarnessCodex && h.Endpoint == "" {
+			errs.add("endpoint", "a model API key requires an endpoint", pol.ModelEndpoints...)
+		}
+	case login.Spec.Kind == v1alpha1.LoginCodexCredentials && h.Harness == v1alpha1.HarnessCodex:
+		if h.Endpoint != "" {
+			errs.add("endpoint", "omit the endpoint for a Codex subscription")
+		}
+		if !slices.Contains(pol.Egress.Hosts, "chatgpt.com:443") {
+			errs.add("endpoint", "Codex subscriptions require chatgpt.com:443 in policy egress hosts")
+		}
+		if exp := login.Status.ExpiresAt; exp != nil && !exp.Time.After(time.Now()) {
+			errs.add("login", "Codex access expired. Import a fresh sign-in into the same login")
+		}
 	case login.Spec.Kind == v1alpha1.LoginClaudeCredentials && h.Harness == v1alpha1.HarnessClaudeCode:
 	case login.Spec.Kind == v1alpha1.LoginClaudeSetupToken && h.Harness == v1alpha1.HarnessClaudeCode:
 		// The token authenticates a Claude subscription for about a year.
@@ -93,6 +116,9 @@ func ValidateHarness(env Env, h *v1alpha1.HarnessProfileSpec) Errors {
 		}
 	default:
 		allowed := []string{string(v1alpha1.LoginModelAPIKey)}
+		if h.Harness == v1alpha1.HarnessCodex {
+			allowed = append(allowed, string(v1alpha1.LoginCodexCredentials))
+		}
 		if h.Harness == v1alpha1.HarnessClaudeCode {
 			allowed = append(allowed, string(v1alpha1.LoginClaudeCredentials), string(v1alpha1.LoginClaudeSetupToken))
 		}
@@ -338,7 +364,7 @@ func RunHosts(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec) []st
 	if p.Egress.Mode == v1alpha1.EgressAll {
 		return hosts
 	}
-	if host, err := endpointHost(h.Endpoint, true); err == nil {
+	if host, err := endpointHost(ModelEndpoint(h), true); err == nil {
 		hosts = append(hosts, host)
 	}
 	hosts = append(hosts, p.Egress.ExtraHosts...)

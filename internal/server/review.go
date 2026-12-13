@@ -157,7 +157,7 @@ func settings(p *v1alpha1.AgentProfileSpec, h *v1alpha1.HarnessProfileSpec, logi
 		{"Harness profile", p.Harness},
 		{"Harness", string(h.Harness) + " " + h.Version},
 		{"Model", h.Model},
-		{"Model endpoint", h.Endpoint},
+		{"Model endpoint", policy.ModelEndpoint(h)},
 		{"Model login", h.Login},
 		{"Harness settings", config},
 		{"Prompt", p.Prompt},

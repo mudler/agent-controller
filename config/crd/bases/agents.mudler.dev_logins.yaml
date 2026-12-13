@@ -77,6 +77,7 @@ spec:
                 enum:
                 - github-token
                 - model-api-key
+                - codex-credentials
                 - claude-credentials
                 - claude-setup-token
                 - ssh-key
@@ -114,7 +115,7 @@ spec:
               expiresAt:
                 description: |-
                   ExpiresAt is when the value stops working, if known: read from a
-                  Claude login file at upload, or given by the owner.
+                  Claude or Codex login file at upload, or given by the owner.
                 format: date-time
                 type: string
               rotatedAt:

@@ -5,6 +5,13 @@ import { api } from "./api.js";
 
 export const PERIOD = 7 * 24 * 3600 * 1000;
 export const ANTHROPIC = "https://api.anthropic.com";
+export const CHATGPT = "https://chatgpt.com";
+
+// Subscription profiles omit the endpoint. Only the policy needs its address.
+export function modelAddress(harness) {
+  return harness.harness === "codex" && !harness.endpoint ? CHATGPT : harness.endpoint;
+}
+
 export const GITHUB_HOSTS = ["github.com:443", "api.github.com:443"];
 
 export const KINDS = {
@@ -13,6 +20,7 @@ export const KINDS = {
   "ssh-signing-key": { label: "Commit signing key", group: "Code", about: "Only signs commits and tags." },
   "claude-setup-token": { label: "Claude subscription token", group: "Models", about: "From claude setup-token. Lasts about a year." },
   "claude-credentials": { label: "Claude login file", group: "Models", about: "The Claude Code login file. Expires often." },
+  "codex-credentials": { label: "Codex login file", group: "Models", about: "Use a ChatGPT subscription. Import auth.json again when access expires." },
   "model-api-key": { label: "Model key", group: "Models", about: "The key of your own OpenAI-compatible server." },
   files: { label: "Secret file", group: "Files", about: "A secret file for the worker’s home, such as ~/.npmrc." },
 };
@@ -79,7 +87,7 @@ export function loginHealth(login, used) {
   const expires = time(login.expiresAt);
   // A login file refreshes itself: a use after the expiry shows it still
   // works, unless a run was refused.
-  if (expires && expires <= now && (login.lastFailure || !(time(login.lastUsedAt) > expires))) {
+  if (expires && expires <= now && (login.kind === "codex-credentials" || login.lastFailure || !(time(login.lastUsedAt) > expires))) {
     return { key: "expired", tone: "err", text: "Expired " + ago(login.expiresAt), bad: true };
   }
   if (login.lastFailure) {
@@ -130,6 +138,9 @@ export function modelName(harness) {
     return "unknown model";
   }
   const spec = harness.spec || harness;
+  if (spec.harness === "codex") {
+    return "Codex · " + spec.model;
+  }
   const alias = { sonnet: "Claude Sonnet", opus: "Claude Opus", haiku: "Claude Haiku" };
   return (spec.harness === "claude-code" && alias[spec.model]) || spec.model;
 }
@@ -277,13 +288,15 @@ export function policyLines(policy, harness, spec) {
     out.push("harnesses:", ...list("  ", [harness.harness]));
   }
   const hosts = [];
-  if (harness && !(policy.modelEndpoints || []).includes(harness.endpoint)) {
-    out.push("modelEndpoints:", ...list("  ", [harness.endpoint]));
+  const address = harness && modelAddress(harness);
+  if (address && !(policy.modelEndpoints || []).includes(address)) {
+    out.push("modelEndpoints:", ...list("  ", [address]));
   }
   const egress = (policy.egress && policy.egress.hosts) || [];
   const all = spec && spec.egress && spec.egress.mode === "all";
-  if (!all) {
-    const wanted = [harness && hostPort(harness.endpoint), ...((spec && spec.egress && spec.egress.extraHosts) || [])];
+  if (!all || (harness && harness.harness === "codex" && !harness.endpoint)) {
+    const extra = (!all && spec && spec.egress && spec.egress.extraHosts) || [];
+    const wanted = [address && hostPort(address), ...extra];
     hosts.push(...new Set(wanted.filter((x) => x && !egress.includes(x))));
   }
   const open = all && !(policy.egress && policy.egress.allowAll);

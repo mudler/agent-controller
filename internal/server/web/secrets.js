@@ -23,6 +23,19 @@ function base64(file) {
   });
 }
 
+// Only send the short-lived ChatGPT session. The refresh token stays local.
+export async function codexValue(file) {
+  try {
+    const { access_token, account_id } = JSON.parse(await file.text()).tokens;
+    if (typeof access_token === "string" && access_token.trim() && typeof account_id === "string" && account_id.trim()) {
+      return { valueBase64: btoa(JSON.stringify({ tokens: { access_token, account_id } })) };
+    }
+  } catch {
+    // Parser errors can include the original credentials.
+  }
+  throw new Error("Choose auth.json from a Codex CLI signed in with ChatGPT.");
+}
+
 // valueInput returns the control for the value of one kind of login. read()
 // resolves to the fields to send, empty when nothing was given.
 export function valueInput(kind, { label, onInput } = {}) {
@@ -41,12 +54,13 @@ export function valueInput(kind, { label, onInput } = {}) {
   } else {
     file = h("input", { type: "file", on: { change: () => onInput && onInput() } });
     const hints = {
+      "codex-credentials": "Choose auth.json from a Codex CLI signed in with ChatGPT. Only the access token and account ID leave this browser. When access expires, rotate this login with a fresh file.",
       "claude-credentials": "The file ~/.claude/.credentials.json of a computer where Claude Code is logged in.",
       "ssh-key": "A new key just for this, without a passphrase.",
       "ssh-signing-key": "A new key just for signing, without a passphrase.",
       files: "The content of the secret file.",
     };
-    if (kind === "claude-credentials") {
+    if (kind === "claude-credentials" || kind === "codex-credentials") {
       parts.push(field(label || "Login file", file, hints[kind]));
     } else {
       box = textarea({ rows: 4, class: "mono secret-area", on: { input: () => onInput && onInput() }, placeholder: kind === "files" ? "" : "-----BEGIN OPENSSH PRIVATE KEY-----" });
@@ -59,6 +73,9 @@ export function valueInput(kind, { label, onInput } = {}) {
     text: () => (box ? box.value : ""),
     read: async () => {
       if (file && file.files[0]) {
+        if (kind === "codex-credentials") {
+          return codexValue(file.files[0]);
+        }
         return { valueBase64: await base64(file.files[0]) };
       }
       if (box && box.value !== "") {

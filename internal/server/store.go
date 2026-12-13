@@ -737,7 +737,7 @@ func (in *LoginInput) validate() error {
 
 var loginKinds = []v1alpha1.LoginKind{
 	v1alpha1.LoginGitHubToken, v1alpha1.LoginModelAPIKey, v1alpha1.LoginClaudeCredentials,
-	v1alpha1.LoginClaudeSetupToken, v1alpha1.LoginSSHKey, v1alpha1.LoginSSHSigningKey, v1alpha1.LoginFiles,
+	v1alpha1.LoginCodexCredentials, v1alpha1.LoginClaudeSetupToken, v1alpha1.LoginSSHKey, v1alpha1.LoginSSHSigningKey, v1alpha1.LoginFiles,
 }
 
 // tokenKind reports whether a kind holds a single-line token. Only these
@@ -810,6 +810,21 @@ func (s *Store) PutLogin(ctx context.Context, id *Identity, name string, in Logi
 	expiresAt, setExpiry, err := in.expiry(value, hasValue)
 	if err != nil {
 		return nil, err
+	}
+	if in.Kind == v1alpha1.LoginCodexCredentials {
+		if in.ExpiresAt != nil {
+			return nil, newAPIError(http.StatusUnprocessableEntity, "expiresAt", "expiry comes from the Codex access token")
+		}
+		if hasValue {
+			if in.ValueBase64 == nil {
+				return nil, newAPIError(http.StatusUnprocessableEntity, "valueBase64", "send a Codex login file as valueBase64")
+			}
+			value, expiresAt, err = importCodex(value, s.clock())
+			if err != nil {
+				return nil, err
+			}
+			setExpiry = true
+		}
 	}
 	var knownHosts []byte
 	if in.Kind == v1alpha1.LoginSSHKey {

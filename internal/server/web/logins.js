@@ -23,6 +23,8 @@ function usedFor(login, data) {
       return "signing commits and tags";
     case "claude-setup-token":
       return "Claude, " + hostOf(ANTHROPIC) + " only";
+    case "codex-credentials":
+      return "Codex with ChatGPT";
     case "claude-credentials":
       return "Claude Code";
     case "model-api-key": {
@@ -74,7 +76,7 @@ function rotateDialog(login, data) {
       kind: "primary",
       onPress: async () => {
         message.replaceChildren();
-        const body = { ...keptFields(login), ...await value.read() };
+        const body = { ...keptFields(login) };
         if (!value.has()) {
           message.replaceChildren(errorText(new Error("Give the new value first.")));
           return;
@@ -92,6 +94,7 @@ function rotateDialog(login, data) {
         }
         save.disabled = true;
         try {
+          Object.assign(body, await value.read());
           await api("PUT", path("logins", login.name), body);
           value.clear();
           close();
@@ -214,7 +217,7 @@ export async function addLoginView(ctx) {
   const info = KINDS[kind];
   const taken = new Set(data.logins.map((l) => l.name));
   const base = { "github-token": "github", "ssh-key": "ssh-key", "ssh-signing-key": "ssh-signing-key", "claude-setup-token": "claude-subscription",
-    "claude-credentials": "claude-file", "model-api-key": "model-key", files: "secret-file" }[kind];
+    "claude-credentials": "claude-file", "codex-credentials": "codex-file", "model-api-key": "model-key", files: "secret-file" }[kind];
   const name = input({ value: freeName(base, taken) });
   const note = input({ maxlength: 512, placeholder: "Optional" });
   const value = valueInput(kind);
@@ -282,7 +285,7 @@ export async function addLoginView(ctx) {
       if (!value.has()) {
         return fail("Give the value first.");
       }
-      const body = { kind, description: note.value.trim(), ...await value.read() };
+      const body = { kind, description: note.value.trim() };
       if (kind === "github-token") {
         body.repos = scope === "all" ? ["*"] : scope === "owner" ? [owner.value.trim() + "/*"] : lines(repos.value);
         if (!body.repos.length || (scope === "owner" && !owner.value.trim())) {
@@ -303,6 +306,7 @@ export async function addLoginView(ctx) {
       }
       save.disabled = true;
       try {
+        Object.assign(body, await value.read());
         await api("PUT", path("logins", id), body);
         value.clear();
         nav.go("/logins");

@@ -250,3 +250,28 @@ func TestResolveClaudeSetupTokenLogin(t *testing.T) {
 		t.Errorf("model login = %+v, want %+v", spec.Logins.Model, want)
 	}
 }
+
+func TestCodexRun(t *testing.T) {
+	versions, err := ParseHarnessVersions("nib=v0.14.2,codex=0.177.4")
+	if err != nil || !slices.Contains(versions[v1alpha1.HarnessCodex], "0.177.4") {
+		t.Fatalf("versions %v, %v", versions, err)
+	}
+	gh, model := exampleLogins()
+	model.Spec.Kind = v1alpha1.LoginCodexCredentials
+	h := exampleHarness()
+	h.Spec.Harness, h.Spec.Version, h.Spec.Endpoint, h.Spec.Config = v1alpha1.HarnessCodex, "0.177.4", "", nil
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			run := exampleRun()
+			run.Name = name
+			spec, err := Resolve(exampleConfig(), run, exampleProfile(), h, gh, model, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Harness.Kind != "codex" || spec.Harness.Endpoint != "" || spec.Logins.Model.Kind != "codex-credentials" || spec.Logins.Model.Name != model.Name || !slices.Contains(spec.Egress.Hosts, "chatgpt.com:443") {
+				t.Fatal("wrong subscription run")
+			}
+		})
+	}
+}

@@ -5,12 +5,13 @@ import (
 )
 
 // LoginKind is the kind of credential a Login holds.
-// +kubebuilder:validation:Enum=github-token;model-api-key;claude-credentials;claude-setup-token;ssh-key;ssh-signing-key;files
+// +kubebuilder:validation:Enum=github-token;model-api-key;codex-credentials;claude-credentials;claude-setup-token;ssh-key;ssh-signing-key;files
 type LoginKind string
 
 const (
 	LoginGitHubToken       LoginKind = "github-token"
 	LoginModelAPIKey       LoginKind = "model-api-key"
+	LoginCodexCredentials  LoginKind = "codex-credentials"
 	LoginClaudeCredentials LoginKind = "claude-credentials"
 	// LoginClaudeSetupToken is the long-lived OAuth token that
 	// "claude setup-token" prints. The launcher gives it to Claude Code as
@@ -37,6 +38,8 @@ func (k LoginKind) SecretKey() string {
 		return "token"
 	case LoginModelAPIKey:
 		return "api-key"
+	case LoginCodexCredentials:
+		return "auth.json"
 	case LoginClaudeCredentials:
 		return "credentials.json"
 	case LoginSSHKey, LoginSSHSigningKey:
@@ -88,7 +91,7 @@ type LoginSpec struct {
 // LoginStatus records the last rotation and what is known of the value.
 type LoginStatus struct {
 	// ExpiresAt is when the value stops working, if known: read from a
-	// Claude login file at upload, or given by the owner.
+	// Claude or Codex login file at upload, or given by the owner.
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 	// +optional
