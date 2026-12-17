@@ -1,5 +1,5 @@
 # Build stage. The base images are pinned by digest; update them on purpose.
-FROM --platform=$BUILDPLATFORM golang:1.26@sha256:6e59e17a20f13c102e49d82dffab66d41cffe6c266b225d82794328aea859ab5 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
